@@ -1,5 +1,7 @@
 import type { SeriesService } from '../domain/service.ts';
 import type { Notifier } from '../notify/notifier.ts';
+import type { DB } from '../db/db.ts';
+import { dailyBackup } from '../db/backup.ts';
 
 export interface Scheduler {
   /** Run all jobs once (exported for tests). */
@@ -19,6 +21,8 @@ export function startScheduler(opts: {
   notifier: Notifier;
   intervalMs?: number;
   retentionDays?: number;
+  /** Write a daily backup of `db` into this directory. */
+  backup?: { db: DB; dir: string };
   log?: { error: (...a: any[]) => void; info: (...a: any[]) => void };
 }): Scheduler {
   const { svc, notifier, log = console } = opts;
@@ -40,6 +44,10 @@ export function startScheduler(opts: {
       const hk = svc.housekeeping(opts.retentionDays ?? 90);
       if (hk.deleted) log.info(`deleted ${hk.deleted} old series`);
       await notifier.flush();
+      if (opts.backup) {
+        const file = await dailyBackup(opts.backup.db, opts.backup.dir);
+        if (file) log.info(`backup written: ${file}`);
+      }
     } catch (e) {
       log.error(e);
     } finally {

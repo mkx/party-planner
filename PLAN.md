@@ -88,4 +88,6 @@ All data deleted 90 days after the series' last session.
    offer expiry, reminders (deadline −2 days, offer −2 h, session −1 day),
    finish + delete after 90 days. PWA manifest + service worker,
    .ics download for confirmed seats.
-6. Docker Compose with Traefik labels + deploy guide  ← next
+6. Docker Compose with Traefik labels + deploy guide  ✓
+   Read-only, unprivileged container; daily SQLite backup (7 kept);
+   routing and header protection verified against real Traefik v3.6.

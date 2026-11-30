@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { openDb } from '../db/db.ts';
 import { SeriesService } from '../domain/service.ts';
 import { Notifier, webPushSender } from '../notify/notifier.ts';
@@ -23,7 +23,13 @@ const vapid =
 if (!vapid) console.warn('VAPID keys not set: push notifications are disabled. Generate them with `npm run vapid`.');
 
 const notifier = new Notifier(db, { send: vapid ? webPushSender(vapid) : null, digestMinutes: Number(env.DIGEST_MINUTES ?? 30) });
-const scheduler = startScheduler({ svc, notifier, retentionDays: Number(env.RETENTION_DAYS ?? 90) });
+const backupDir = env.BACKUP_DIR ?? (dbPath === ':memory:' ? '' : join(dirname(dbPath), 'backups'));
+const scheduler = startScheduler({
+  svc,
+  notifier,
+  retentionDays: Number(env.RETENTION_DAYS ?? 90),
+  backup: backupDir ? { db, dir: backupDir } : undefined,
+});
 
 const app = buildApp({ svc, ownerEmail, logger: true, notifier, vapidPublicKey: vapid?.publicKey, onWrite: () => scheduler.kick() });
 await app.listen({ host: '0.0.0.0', port: Number(env.PORT ?? 3000) });
