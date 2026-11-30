@@ -1,0 +1,45 @@
+# Party Planner — copy the "party-planner:" block below into the services: section of your
+# parent docker-compose.yml. Assumes this repository is cloned to ./party-planner next to it.
+#
+# Before the first start (once):
+#   mkdir -p party-planner/data && sudo chown 1000:1000 party-planner/data
+#   cp party-planner/.env.example party-planner/.env     # then edit it
+#
+# Replace party.mkrx.de (3×) with your hostname.
+services:
+  party-planner:
+    build: ./party-planner
+    image: party-planner:latest
+    container_name: party-planner
+    restart: unless-stopped
+    env_file: ./party-planner/.env
+    volumes:
+      - ./party-planner/data:/data
+    # No published ports: reachable only through Traefik.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.party-planner.loadbalancer.server.port=3000"
+      # Remove any identity header a client sends (empty value = header removed).
+      - "traefik.http.middlewares.party-planner-strip-user.headers.customrequestheaders.X-Forwarded-User="
+      # Organizer area: login through forward-auth, which then sets X-Forwarded-User.
+      # /_oauth is traefik-forward-auth's login callback (default mode).
+      - "traefik.http.routers.party-planner-admin.rule=Host(`party.mkrx.de`) && (PathPrefix(`/admin`) || PathPrefix(`/api/admin`) || PathPrefix(`/_oauth`))"
+      - "traefik.http.routers.party-planner-admin.priority=100"
+      - "traefik.http.routers.party-planner-admin.entrypoints=https"
+      - "traefik.http.routers.party-planner-admin.middlewares=party-planner-strip-user,traefik-forward-auth@docker"
+      - "traefik.http.routers.party-planner-admin.service=party-planner"
+      # Everything else is public: guests, join links, co-hosts, static files.
+      - "traefik.http.routers.party-planner.rule=Host(`party.mkrx.de`)"
+      - "traefik.http.routers.party-planner.priority=10"
+      - "traefik.http.routers.party-planner.entrypoints=https"
+      - "traefik.http.routers.party-planner.middlewares=party-planner-strip-user"
+      - "traefik.http.routers.party-planner.service=party-planner"
+      # Only needed if Traefik is attached to several networks:
+      # - "traefik.docker.network=<network shared with traefik>"

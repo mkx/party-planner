@@ -8,7 +8,8 @@ with one session and no cap.
 
 ## Hosting & access
 - One `app` container (Node 22 / TypeScript, built-in SQLite), behind the
-  existing **Traefik** (labels, placeholders in `.env`), no published port.
+  existing **Traefik** as a service block pasted into the parent
+  docker-compose.yml (`compose-snippet.yml`), no published port.
 - **Owner**: traefik-forward-auth on `/new`, `/admin/*`, `/api/admin/*`;
   `X-Forwarded-User` must equal `OWNER_EMAIL`. Only the owner creates series.
 - **Co-hosts**: secret link per series `/h#<secret>` (bypasses OAuth); manage

@@ -21,30 +21,27 @@ French and Italian. See [PLAN.md](PLAN.md) for the full design.
 You can also add guests yourself (for people without the app), reserve seats
 for them and answer offers on their behalf, and give co-hosts their own link.
 
-## Deploy (Docker + Traefik + traefik-forward-auth)
+## Deploy (into an existing docker-compose setup with Traefik)
 
-Requirements: Docker with Compose, a running Traefik (v2.x or v3.x, both
-tested) with TLS on its HTTPS entrypoint, and
-[traefik-forward-auth](https://github.com/thomseddon/traefik-forward-auth)
-as a Traefik middleware.
+This is meant for a server where one `docker-compose.yml` in a parent folder
+runs all services, including Traefik (v2.x or v3.x, both tested) with TLS on
+its `https` entrypoint and a `traefik-forward-auth@docker` middleware.
 
-The compose file uses the same label style as your other services, e.g.
-
-```yaml
-- "traefik.http.routers.mealie.entrypoints=https"
-- "traefik.http.routers.mealie.middlewares=traefik-forward-auth@docker"
 ```
-
-and adds no TLS labels: TLS comes from the `https` entrypoint. If your
-entrypoint does not terminate TLS itself, see the comment at the top of
-`docker-compose.yml`.
+your-services/
+├── docker-compose.yml      ← paste the party-planner block in here
+├── …other services…
+└── party-planner/          ← this repository
+    ├── .env                ← app settings, only read by this service
+    └── data/               ← database and backups
+```
 
 ### 1. Check your forward-auth middleware
 
 The organizer area relies on the middleware passing your email in the
 `X-Forwarded-User` header. Where the `traefik-forward-auth` middleware is
-defined (usually labels on the traefik-forward-auth container), it must
-contain `authResponseHeaders`:
+defined (usually labels on the traefik-forward-auth service), it must contain
+`authResponseHeaders`:
 
 ```yaml
 - "traefik.http.middlewares.traefik-forward-auth.forwardauth.address=http://traefik-forward-auth:4181"
@@ -52,79 +49,87 @@ contain `authResponseHeaders`:
 ```
 
 Without it the app never learns who you are and the organizer area answers
-“forbidden”.
+“forbidden”. If traefik-forward-auth runs in its default mode, its login
+callback is `/_oauth` on the same host; the snippet already routes that path
+through the middleware.
 
-If traefik-forward-auth runs in its default mode, its login callback is
-`/_oauth` on the same host; the compose file already routes that path through
-the middleware. In *auth host* mode (`AUTH_HOST`), nothing extra is needed.
+### 2. Get the code and prepare folders
 
-### 2. Configure
+In the parent folder:
 
 ```sh
 git clone https://github.com/mkx/party-planner.git
-cd party-planner
-cp .env.example .env
+mkdir -p party-planner/data && sudo chown 1000:1000 party-planner/data
+cp party-planner/.env.example party-planner/.env
 ```
 
-Edit `.env`:
+The container runs as user 1000; without the `chown` it stops with a message
+telling you so.
 
-| Variable | Meaning |
-|---|---|
-| `PARTY_HOST` | Hostname, e.g. `party.mkrx.de` (DNS must point to your server) |
-| `TRAEFIK_NETWORK` | Docker network shared with Traefik (must exist). Find it with `docker inspect <traefik container> --format '{{json .NetworkSettings.Networks}}'` |
-| `TRAEFIK_ENTRYPOINT` | HTTPS entrypoint, default `https` |
-| `TRAEFIK_AUTH_MIDDLEWARE` | Forward-auth middleware, default `traefik-forward-auth@docker` |
-| `OWNER_EMAIL` | The email forward-auth reports for you — the only organizer |
-| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Push notification keys (next step) |
+Edit `party-planner/.env` and set `OWNER_EMAIL` to the email traefik-forward-auth
+reports for you. Only this person is organizer.
 
-**Several domains** (like `Host(`a`, `b`)` on your other services): use one
-domain per event link you share. Personal links and notification settings are
-stored per domain on each phone, so mixing domains for the same guests means
-they'd set things up twice. If you still want more, change both `rule=` lines
-in `docker-compose.yml`, e.g. `(Host(`party.mkrx.de`) || Host(`fest.mkrx.de`))`
-— this form works on Traefik v2 and v3.
+### 3. Paste the service
 
-### 3. Create push notification keys (once)
+Copy the `party-planner:` block from
+[`compose-snippet.yml`](compose-snippet.yml) into the `services:` section of your
+parent `docker-compose.yml` and replace `party.mkrx.de` (three times) with your
+hostname.
+
+It uses the same label style as your other services (entrypoint `https`,
+middleware `traefik-forward-auth@docker`, no TLS labels — TLS comes from the
+entrypoint). Services in one compose file share its default network, so no
+network settings are needed; if Traefik is attached to several networks,
+uncomment the `traefik.docker.network` label at the end.
+
+### 4. Create push notification keys (once)
 
 ```sh
-docker compose build
-docker compose run --rm --no-deps party npx web-push generate-vapid-keys
+docker compose build party-planner
+docker compose run --rm --no-deps party-planner npx web-push generate-vapid-keys
 ```
 
-Copy both keys into `.env`. Keep them: new keys invalidate every existing
-notification subscription. Without keys the app works, just without pushes.
+Put both keys into `party-planner/.env` (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`).
+Keep them: new keys invalidate every existing notification subscription.
+Without keys the app works, just without pushes.
 
-### 4. Start
+### 5. Start
 
 ```sh
-docker compose up -d
-docker compose logs -f party
+docker compose up -d party-planner
+docker compose logs -f party-planner
 ```
 
-Open `https://<PARTY_HOST>/admin`, log in through your OAuth provider and
-create the first event.
+Open `https://<your host>/admin`, log in and create the first event.
 
 ### Routing
 
 | Path | Access |
 |---|---|
-| `/admin`, `/api/admin/*`, `/_oauth` | Through your forward-auth middleware; app checks `X-Forwarded-User == OWNER_EMAIL` |
+| `/admin`, `/api/admin/*`, `/_oauth` | Through forward-auth; the app also checks `X-Forwarded-User == OWNER_EMAIL` |
 | everything else | Public: guest pages, join links, co-host pages, static files |
 
-Every router removes a client-supplied `X-Forwarded-User` before forward-auth
-sets the real one, so the header cannot be forged. The app container publishes
-no port, runs as an unprivileged user on a read-only filesystem, and only writes
-to the `party-data` volume.
+Both routers first remove a client-supplied `X-Forwarded-User`; only
+forward-auth can set it. The container publishes no port, runs as an
+unprivileged user on a read-only filesystem and only writes to `data/`.
+
+**Several domains:** use one domain for the links you share. Personal links and
+notification settings are stored per domain on each phone, so guests switching
+domains would set things up twice. If you still want more, change both `rule=`
+lines, e.g. `(Host(`party.mkrx.de`) || Host(`fest.mkrx.de`))` (works on v2 and v3).
 
 ## Data, backups, updates
 
-- Everything is in one SQLite file in the `party-data` volume (`/data/party.db`).
-- A backup is written every day to `/data/backups/party-YYYY-MM-DD.db`; the
-  last 7 are kept. Copy them off the server now and then:
-  `docker compose cp party:/data/backups ./backups`
+- Everything is in one SQLite file: `party-planner/data/party.db`.
+- A backup is written every day to `party-planner/data/backups/party-YYYY-MM-DD.db`;
+  the last 7 are kept. Include that folder in your server backups.
 - An event is deleted automatically 90 days after its last date
   (`RETENTION_DAYS`).
-- Update: `git pull && docker compose up -d --build`.
+- Update:
+  ```sh
+  git -C party-planner pull
+  docker compose up -d --build party-planner
+  ```
 
 ## Links and secrets
 

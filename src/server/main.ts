@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { accessSync, constants, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { openDb } from '../db/db.ts';
 import { SeriesService } from '../domain/service.ts';
@@ -8,7 +8,19 @@ import { startScheduler } from './scheduler.ts';
 
 const env = process.env;
 const dbPath = env.DB_PATH ?? './data/party.db';
-if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
+if (dbPath !== ':memory:') {
+  const dir = dirname(dbPath);
+  try {
+    mkdirSync(dir, { recursive: true });
+    accessSync(dir, constants.W_OK);
+  } catch {
+    console.error(
+      `Data directory ${dir} is not writable for this container user (uid ${process.getuid?.()}). ` +
+        `On the host run: sudo chown 1000:1000 <your data folder>, e.g. party-planner/data`,
+    );
+    process.exit(1);
+  }
+}
 
 const ownerEmail = env.OWNER_EMAIL;
 if (!ownerEmail) console.warn('OWNER_EMAIL is not set: organizer routes are disabled.');
