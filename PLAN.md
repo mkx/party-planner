@@ -87,10 +87,11 @@ All data deleted 90 days after the series' last session.
   in the full view automatically, so nothing is hidden or lost.
 
 ## Later
-- **Simplified flow** (per-series default set by organizer, guests can expand):
-  e.g. first-come-first-served mode without a preference round, one-screen
-  setup with defaults. Design now: all settings have defaults, series has a
-  `mode` field, domain logic separate from UI.
+- **Simplified flow for organizers** (optional): e.g. first-come-first-served
+  mode without a preference round, one-screen setup with defaults. Design
+  now: all settings have defaults, series has a `mode` field, domain logic
+  separate from UI. (Guests always start in the simple view; no per-series
+  setting for that — decided.)
 - Phase 2: planning the event itself (who brings what, tasks, costs).
 
 ## Build order
