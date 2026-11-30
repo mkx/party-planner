@@ -78,7 +78,10 @@ All data deleted 90 days after the series' last session.
    (+ SQLite schema, series service, waitlist offers, outbox for notifications)
 2. API (Fastify)  ✓
    `/api/admin/*` owner, `/api/cohost/*` co-host, `/api/join/*`, `/api/guest/*`
-3. Owner / co-host / guest pages  ← next
-4. i18n
-5. Push + scheduler (deadline, offers, reminders, retention)
+3. Owner / co-host / guest pages  ✓
+   Preact + htm served from the app (no build step, no CDN), strict CSP,
+   mobile first, tap-based ranking editor
+4. i18n (en, de-CH, gsw, fr, it)  ✓  — built into the pages
+5. Push + scheduler  ← next
+   (deadline → auto allocation, offer expiry, reminders, retention)
 6. Docker Compose with Traefik labels + deploy guide

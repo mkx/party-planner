@@ -1,0 +1,274 @@
+import { html, useState, useEffect, useCallback } from './lib.js';
+import { t, LANGS, getLang, errorText } from './i18n.js';
+import { fmtRange } from './time.js';
+
+// ───────────────────────── layout ─────────────────────────
+
+export function Layout({ title, onLang, children }) {
+  return html`
+    <header class="top">
+      <a class="brand" href="/">🎉 ${t('app.name')}</a>
+      <select class="lang" aria-label=${t('lang.label')} value=${getLang()} onChange=${(e) => onLang(e.target.value)}>
+        ${LANGS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+      </select>
+    </header>
+    <main>
+      ${title && html`<h1>${title}</h1>`}
+      ${children}
+    </main>
+  `;
+}
+
+export const Loading = () => html`<p class="muted">${t('common.loading')}</p>`;
+
+export function ErrorBox({ error }) {
+  if (!error) return null;
+  return html`<p class="error" role="alert">${errorText(error)}</p>`;
+}
+
+/** Load data and expose run() for actions that reload afterwards and show errors. */
+export function useData(loader, deps = []) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const reload = useCallback(async () => {
+    try {
+      setData(await loader());
+      setError(null);
+    } catch (e) {
+      setError(e);
+    }
+  }, deps);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  const run = async (fn, { reload: again = true } = {}) => {
+    setBusy(true);
+    try {
+      const r = await fn();
+      if (again) await reload();
+      setError(null);
+      return r;
+    } catch (e) {
+      setError(e);
+      throw e;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { data, error, busy, reload, run, setError };
+}
+
+export function Section({ title, children, open = true, id }) {
+  return html`
+    <details class="section" open=${open} id=${id}>
+      <summary><h2>${title}</h2></summary>
+      <div class="section-body">${children}</div>
+    </details>
+  `;
+}
+
+export function StatusBadge({ status }) {
+  return html`<span class=${'badge badge-' + status}>${t('status.' + status)}</span>`;
+}
+
+export function Chip({ children, kind = '', onRemove, title }) {
+  return html`<span class=${'chip ' + kind} title=${title}>
+    ${children}
+    ${onRemove && html`<button class="chip-x" aria-label=${t('common.remove')} onClick=${onRemove}>×</button>`}
+  </span>`;
+}
+
+// ───────────────────────── links ─────────────────────────
+
+export function CopyLink({ url, label, note }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      prompt(t('link.copyManually'), url);
+    }
+  };
+  const share = () => navigator.share({ url, title: label }).catch(() => {});
+  return html`
+    <div class="copylink">
+      ${label && html`<div class="copylink-label">${label}</div>`}
+      <input readonly value=${url} onFocus=${(e) => e.target.select()} />
+      <div class="row">
+        <button onClick=${copy}>${copied ? t('link.copied') : t('link.copy')}</button>
+        ${navigator.share && html`<button class="secondary" onClick=${share}>${t('link.share')}</button>`}
+      </div>
+      ${note && html`<p class="muted small">${note}</p>`}
+    </div>
+  `;
+}
+
+export const linkFor = {
+  join: (seriesId, secret) => `${location.origin}/e/${encodeURIComponent(seriesId)}#${encodeURIComponent(secret)}`,
+  guest: (secret) => `${location.origin}/g#${encodeURIComponent(secret)}`,
+  cohost: (secret) => `${location.origin}/h#${encodeURIComponent(secret)}`,
+};
+
+// ───────────────────────── sessions ─────────────────────────
+
+export function sessionLabel(s) {
+  return fmtRange(s.startsAt, s.endsAt);
+}
+
+export const plannedSessions = (view) => view.sessions.filter((s) => s.status === 'planned');
+
+// ───────────────────────── ranking editor ─────────────────────────
+
+/**
+ * Controlled editor for { ranking: [{sessionId, comment}], aboveDivider, desired, wishes }.
+ * Tap-based (no drag and drop) so it works well on phones.
+ */
+export function RankingEditor({ sessions, value, onChange, maxPerGuest, guests = [], meId }) {
+  const { ranking, aboveDivider, desired, wishes = [] } = value;
+  const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
+  const ranked = ranking.filter((r) => byId[r.sessionId]);
+  const unranked = sessions.filter((s) => !ranked.some((r) => r.sessionId === s.id));
+  const [commentOpen, setCommentOpen] = useState(null);
+  const set = (patch) => onChange({ ranking: ranked, aboveDivider: Math.min(aboveDivider, ranked.length), desired, wishes, ...patch });
+
+  const move = (i, dir) => {
+    const r = [...ranked];
+    let div = Math.min(aboveDivider, r.length);
+    // Crossing the divider changes divider position instead of swapping.
+    if (dir < 0 && i === div) return set({ aboveDivider: div + 1 });
+    if (dir > 0 && i === div - 1) return set({ aboveDivider: div - 1 });
+    const j = i + dir;
+    if (j < 0 || j >= r.length) return;
+    [r[i], r[j]] = [r[j], r[i]];
+    set({ ranking: r });
+  };
+  const remove = (i) => {
+    const r = ranked.filter((_, k) => k !== i);
+    set({ ranking: r, aboveDivider: i < aboveDivider ? aboveDivider - 1 : aboveDivider });
+  };
+  const add = (sessionId, wanted) => {
+    const div = Math.min(aboveDivider, ranked.length);
+    if (wanted) {
+      const r = [...ranked];
+      r.splice(div, 0, { sessionId, comment: '' });
+      set({ ranking: r, aboveDivider: div + 1 });
+    } else set({ ranking: [...ranked, { sessionId, comment: '' }] });
+  };
+  const setComment = (i, comment) => set({ ranking: ranked.map((r, k) => (k === i ? { ...r, comment } : r)) });
+  const moveDivider = (dir) => set({ aboveDivider: Math.max(0, Math.min(ranked.length, aboveDivider + dir)) });
+  const toggleWish = (id) => set({ wishes: wishes.includes(id) ? wishes.filter((w) => w !== id) : [...wishes, id] });
+
+  const item = (r, i) => {
+    const s = byId[r.sessionId];
+    const ifNeeded = i >= aboveDivider;
+    return html`
+      <li class=${'rank-item' + (ifNeeded ? ' if-needed' : '')} key=${r.sessionId}>
+        <span class="rank-no">${i + 1}</span>
+        <span class="rank-label">
+          ${sessionLabel(s)}
+          ${r.comment && commentOpen !== i && html`<span class="muted small"> · ${r.comment}</span>`}
+        </span>
+        <span class="rank-actions">
+          <button class="icon" aria-label=${t('rank.up')} disabled=${i === 0 && aboveDivider > 0} onClick=${() => move(i, -1)}>↑</button>
+          <button class="icon" aria-label=${t('rank.down')} disabled=${i === ranked.length - 1 && aboveDivider < ranked.length} onClick=${() => move(i, 1)}>↓</button>
+          <button class="icon" aria-label=${t('rank.comment')} onClick=${() => setCommentOpen(commentOpen === i ? null : i)}>💬</button>
+          <button class="icon" aria-label=${t('common.remove')} onClick=${() => remove(i)}>×</button>
+        </span>
+        ${commentOpen === i &&
+        html`<input class="rank-comment" maxlength="200" placeholder=${t('rank.commentPlaceholder')} value=${r.comment}
+            onInput=${(e) => setComment(i, e.target.value)} />`}
+      </li>
+    `;
+  };
+
+  const divider = html`
+    <li class="rank-divider" key="__divider">
+      <span>${t('rank.divider')}</span>
+      <span class="rank-actions">
+        <button class="icon" aria-label=${t('rank.up')} disabled=${aboveDivider === 0} onClick=${() => moveDivider(-1)}>↑</button>
+        <button class="icon" aria-label=${t('rank.down')} disabled=${aboveDivider >= ranked.length} onClick=${() => moveDivider(1)}>↓</button>
+      </span>
+    </li>
+  `;
+
+  const items = ranked.map(item);
+  items.splice(Math.min(aboveDivider, ranked.length), 0, divider);
+  const others = guests.filter((g) => g.id !== meId);
+
+  return html`
+    <div class="ranking">
+      <div class="desired">
+        <span>${t('rank.desired')}</span>
+        <span class="stepper">
+          <button class="icon" aria-label="−" disabled=${desired <= 0} onClick=${() => set({ desired: desired - 1 })}>−</button>
+          <strong>${desired}</strong>
+          <button class="icon" aria-label="+" disabled=${desired >= maxPerGuest} onClick=${() => set({ desired: desired + 1 })}>+</button>
+        </span>
+        <span class="muted small">${t('rank.maxHint', { max: maxPerGuest })}</span>
+      </div>
+
+      <p class="muted small">${t('rank.help')}</p>
+      <ol class="rank-list">${items}</ol>
+      ${ranked.length === 0 && html`<p class="muted small">${t('rank.empty')}</p>`}
+
+      ${unranked.length > 0 &&
+      html`
+        <h3>${t('rank.notRanked')}</h3>
+        <ul class="plain">
+          ${unranked.map(
+            (s) => html`<li class="unranked" key=${s.id}>
+              <span>${sessionLabel(s)}</span>
+              <span class="row">
+                <button class="small" onClick=${() => add(s.id, true)}>${t('rank.addWant')}</button>
+                <button class="small secondary" onClick=${() => add(s.id, false)}>${t('rank.addIfNeeded')}</button>
+              </span>
+            </li>`,
+          )}
+        </ul>
+        <p class="muted small">${t('rank.unrankedHint')}</p>
+      `}
+
+      ${others.length > 0 &&
+      html`
+        <details class="wishes" open=${wishes.length > 0}>
+          <summary>${t('rank.wishes')}</summary>
+          <p class="muted small">${t('rank.wishesHint')}</p>
+          <div class="chips">
+            ${others.map(
+              (g) => html`<button class=${'chip toggle' + (wishes.includes(g.id) ? ' on' : '')} aria-pressed=${wishes.includes(g.id)}
+                onClick=${() => toggleWish(g.id)}>${g.name}</button>`,
+            )}
+          </div>
+        </details>
+      `}
+    </div>
+  `;
+}
+
+/** Preferences state from a guest in a view. */
+export function prefsOf(guest) {
+  const ranking = guest?.ranking ?? [];
+  const above = ranking.filter((r) => !r.ifNeeded).length;
+  return {
+    ranking: ranking.map((r) => ({ sessionId: r.sessionId, comment: r.comment ?? '' })),
+    aboveDivider: above,
+    desired: guest?.desired ?? 1,
+    wishes: guest?.wishes ?? [],
+  };
+}
+
+/** Names of guests who ranked a session, split by want / if needed. */
+export function interestFor(view, sessionId) {
+  const want = [];
+  const ifNeeded = [];
+  for (const g of view.guests) {
+    const r = g.ranking.find((x) => x.sessionId === sessionId);
+    if (r) (r.ifNeeded ? ifNeeded : want).push(g);
+  }
+  return { want, ifNeeded };
+}
+
+export const nameOf = (view, id) => view.guests.find((g) => g.id === id)?.name ?? '?';

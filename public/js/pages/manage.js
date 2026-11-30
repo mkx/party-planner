@@ -1,0 +1,474 @@
+import { html, useState, useEffect } from '../lib.js';
+import { t } from '../i18n.js';
+import { ownerSeriesApi, cohostApi } from '../api.js';
+import {
+  Layout,
+  Loading,
+  ErrorBox,
+  StatusBadge,
+  Section,
+  Chip,
+  CopyLink,
+  RankingEditor,
+  useData,
+  sessionLabel,
+  prefsOf,
+  interestFor,
+  nameOf,
+  linkFor,
+} from '../components.js';
+import { rememberLink } from '../store.js';
+import { fmtDateTime, fmtRelative, zurichToIso, isoToZurich } from '../time.js';
+
+/** Series management for the owner (/admin/s/:id) and co-hosts (/h#token). */
+export function Manage({ role, seriesId, token, onLang }) {
+  const call = role === 'owner' ? ownerSeriesApi(seriesId) : cohostApi(token);
+  const d = useData(() => call('GET', ''), [seriesId, token]);
+  const view = d.data;
+
+  useEffect(() => {
+    if (view && role === 'cohost') rememberLink({ kind: 'cohost', seriesId: view.series.id, title: view.series.title, secret: token });
+  }, [view?.series.id]);
+
+  if (d.error && !view) return html`<${Layout} onLang=${onLang}><${ErrorBox} error=${d.error} /><//>`;
+  if (!view) return html`<${Layout} onLang=${onLang}><${Loading} /><//>`;
+  const { series } = view;
+  const ctx = { view, call, d, role };
+
+  return html`
+    <${Layout} title=${series.title} onLang=${onLang}>
+      <p>
+        <${StatusBadge} status=${series.status} />
+        ${role === 'owner' && html` <a class="small" href="/admin">← ${t('dash.title')}</a>`}
+        ${role === 'cohost' && html` <span class="muted small">${t('manage.asCohost')}</span>`}
+      </p>
+      <${ErrorBox} error=${d.error} />
+      <${NextStep} ...${ctx} />
+
+      <${Section} title=${t('manage.share')} open=${series.status === 'preferences'}>
+        <${CopyLink} url=${linkFor.join(series.id, view.joinSecret)} label=${t('manage.joinLink')} note=${t('manage.joinLinkNote')} />
+        <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link'))}>
+          ${t('manage.regenerate')}
+        </button>
+      <//>
+
+      ${(series.status === 'review') && html`<${Review} ...${ctx} />`}
+      ${series.status === 'open' && html`<${OpenPhase} ...${ctx} />`}
+      <${Sessions} ...${ctx} />
+      <${Guests} ...${ctx} />
+      <${Settings} ...${ctx} />
+      ${role === 'owner' && html`<${Cohosts} ...${ctx} seriesId=${seriesId} />`}
+    <//>
+  `;
+}
+
+// ───────────────────────── next step banner ─────────────────────────
+
+function NextStep({ view, call, d }) {
+  const { series } = view;
+  const planned = view.sessions.filter((s) => s.status === 'planned');
+  if (series.status === 'preferences') {
+    const ranked = view.guests.filter((g) => g.ranking.length > 0).length;
+    return html`
+      <div class="notice">
+        <p>${t('manage.prefsStatus', { guests: view.guests.length, ranked, sessions: planned.length })}</p>
+        ${series.deadline && html`<p class="small">${t('series.deadline', { date: fmtDateTime(series.deadline) })} (${fmtRelative(series.deadline)}) · ${t('manage.autoRun')}</p>`}
+        <button disabled=${d.busy || planned.length === 0} onClick=${() => confirm(t('manage.runConfirm')) && d.run(() => call('POST', '/allocation', {}))}>
+          ${t('manage.runNow')}
+        </button>
+      </div>
+    `;
+  }
+  if (series.status === 'review') return html`<div class="notice">${t('manage.reviewHint')}</div>`;
+  return null;
+}
+
+// ───────────────────────── review ─────────────────────────
+
+function Review({ view, call, d }) {
+  const p = useData(() => call('GET', '/allocation'), [view]);
+  if (p.error) return html`<${ErrorBox} error=${p.error} />`;
+  if (!p.data) return html`<${Loading} />`;
+  const { seed, result } = p.data;
+  const sessions = view.sessions.filter((s) => result.seats[s.id]);
+  const dropped = view.sessions.filter((s) => result.dropped.includes(s.id));
+  const unmet = Object.entries(result.unmet);
+  const move = (guestId, from, to) => d.run(() => call('POST', '/allocation/move', { guestId, from, to }));
+  const rerun = (keepSeed) => d.run(() => call('POST', '/allocation', keepSeed ? { seed } : {}));
+  const withWish = view.guests.filter((g) => g.wishes.length > 0);
+
+  return html`
+    <${Section} title=${t('review.title')}>
+      <p class="muted small">${t('review.seed', { seed })}</p>
+      <ul class="cards">
+        ${sessions.map((s) => {
+          const seats = result.seats[s.id];
+          const wl = result.waitlists[s.id] ?? [];
+          return html`<li class="card" key=${s.id}>
+            <div class="card-head">
+              <strong>${sessionLabel(s)}</strong>
+              <span class=${'seats' + (seats.length > s.capacity ? ' over' : '')}>${t('session.seats', { taken: seats.length, capacity: s.capacity })}</span>
+            </div>
+            <ul class="plain">
+              ${seats.map(
+                (gid) => html`<li key=${gid} class="move-row">
+                  <span>${nameOf(view, gid)} ${view.guests.find((g) => g.id === gid)?.reserved.includes(s.id) ? html`<span class="muted small">(${t('review.reserved')})</span>` : ''}</span>
+                  <${MoveSelect} sessions=${sessions} current=${s.id} onMove=${(to) => move(gid, s.id, to)} />
+                </li>`,
+              )}
+            </ul>
+            ${wl.length > 0 && html`<div class="small"><span class="label">${t('session.waitlist')}</span> ${wl.map((g, i) => html`<${Chip} key=${g} kind="soft">${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
+          </li>`;
+        })}
+      </ul>
+
+      ${dropped.length > 0 &&
+      html`<h3>${t('review.dropped')}</h3>
+        <p class="muted small">${t('review.droppedHint', { min: view.series.minToRun })}</p>
+        <ul class="plain">
+          ${dropped.map(
+            (s) => html`<li key=${s.id} class="row">
+              <span>${sessionLabel(s)}</span>
+              <button class="small secondary" disabled=${d.busy} onClick=${async () => {
+                await call('PUT', `/sessions/${s.id}/keep`, { keep: true });
+                await rerun(true);
+              }}>${t('review.keep')}</button>
+            </li>`,
+          )}
+        </ul>`}
+
+      ${result.displacedReservations.length > 0 &&
+      html`<p class="warning">${t('review.displaced', { names: result.displacedReservations.map((r) => nameOf(view, r.guestId)).join(', ') })}</p>`}
+
+      ${unmet.length > 0 &&
+      html`<h3>${t('review.unmet')}</h3>
+        <ul class="plain">
+          ${unmet.map(
+            ([gid, n]) => html`<li key=${gid} class="move-row">
+              <span>${nameOf(view, gid)} <span class="muted small">${t('review.missing', { n })}</span></span>
+              <${MoveSelect} sessions=${sessions} current=${null} onMove=${(to) => to && move(gid, null, to)} />
+            </li>`,
+          )}
+        </ul>`}
+
+      ${withWish.length > 0 &&
+      html`<h3>${t('review.wishes')}</h3>
+        <ul class="plain small">
+          ${withWish.map((g) => {
+            const met = result.wishesMet[g.id] ?? [];
+            return html`<li key=${g.id}>${g.name} → ${g.wishes.map((w) => html`<${Chip} key=${w} kind=${met.includes(w) ? 'good' : 'soft'}>${met.includes(w) ? '✓ ' : ''}${nameOf(view, w)}<//>`)}</li>`;
+          })}
+        </ul>`}
+
+      <div class="row">
+        <button class="secondary" disabled=${d.busy} onClick=${() => confirm(t('review.rerunConfirm')) && rerun(false)}>${t('review.rerun')}</button>
+        <button disabled=${d.busy} onClick=${() => confirm(t('review.publishConfirm')) && d.run(() => call('POST', '/publish'))}>${t('review.publish')}</button>
+      </div>
+    <//>
+  `;
+}
+
+function MoveSelect({ sessions, current, onMove }) {
+  return html`<select class="small" aria-label=${t('review.moveTo')} value="" onChange=${(e) => {
+    const v = e.target.value;
+    e.target.value = '';
+    if (v) onMove(v === '__none' ? null : v);
+  }}>
+    <option value="">${t('review.moveTo')}</option>
+    ${sessions.filter((s) => s.id !== current).map((s) => html`<option value=${s.id}>${sessionLabel(s)}</option>`)}
+    ${current && html`<option value="__none">${t('review.unseat')}</option>`}
+  </select>`;
+}
+
+// ───────────────────────── open phase ─────────────────────────
+
+function OpenPhase({ view, call, d }) {
+  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const manualOffers = planned.flatMap((s) =>
+    s.offered.filter((o) => view.guests.find((g) => g.id === o.guestId)?.manual).map((o) => ({ ...o, session: s })),
+  );
+  const act = (fn) => d.run(fn);
+
+  return html`
+    ${manualOffers.length > 0 &&
+    html`<div class="offer">
+      <strong>${t('open.manualOffers')}</strong>
+      <ul class="plain">
+        ${manualOffers.map(
+          (o) => html`<li key=${o.guestId + o.session.id}>
+            ${nameOf(view, o.guestId)} · ${sessionLabel(o.session)} · <span class="small">${t('offer.until', { date: fmtDateTime(o.expires), rel: fmtRelative(o.expires) })}</span>
+            <div class="row">
+              <button class="small" onClick=${() => act(() => call('POST', `/guests/${o.guestId}/sessions/${o.session.id}/offer`, { accept: true }))}>${t('offer.accept')}</button>
+              <button class="small secondary" onClick=${() => act(() => call('POST', `/guests/${o.guestId}/sessions/${o.session.id}/offer`, { accept: false }))}>${t('offer.decline')}</button>
+            </div>
+          </li>`,
+        )}
+      </ul>
+    </div>`}
+
+    <${Section} title=${t('open.lineup')}>
+      <ul class="cards">
+        ${planned.map((s) => {
+          const inSession = new Set([...s.confirmed, ...s.offered.map((o) => o.guestId)]);
+          const addable = view.guests.filter((g) => !inSession.has(g.id));
+          return html`<li class="card" key=${s.id}>
+            <div class="card-head">
+              <strong>${sessionLabel(s)}</strong>
+              <span class=${'seats' + (s.confirmed.length >= s.capacity ? ' full' : '')}>${t('session.seats', { taken: s.confirmed.length, capacity: s.capacity })}</span>
+            </div>
+            <div class="small">
+              ${s.confirmed.map((g) => html`<${Chip} key=${g} onRemove=${() => confirm(t('open.removeConfirm', { name: nameOf(view, g) })) && act(() => call('DELETE', `/guests/${g}/sessions/${s.id}`))}>${nameOf(view, g)}<//>`)}
+              ${s.offered.length > 0 && html`<div><span class="label">${t('session.offeredTo')}</span> ${s.offered.map((o) => html`<${Chip} key=${o.guestId} kind="soft" title=${fmtDateTime(o.expires)}>${nameOf(view, o.guestId)} · ${fmtRelative(o.expires)}<//>`)}</div>`}
+              ${s.waitlist.length > 0 && html`<div><span class="label">${t('session.waitlist')}</span> ${s.waitlist.map((g, i) => html`<${Chip} key=${g} kind="soft" onRemove=${() => act(() => call('DELETE', `/guests/${g}/sessions/${s.id}`))}>${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
+            </div>
+            ${addable.length > 0 &&
+            html`<select class="small" value="" aria-label=${t('open.assign')} onChange=${(e) => {
+              const g = e.target.value;
+              e.target.value = '';
+              if (g) act(() => call('POST', `/guests/${g}/sessions/${s.id}/assign`));
+            }}>
+              <option value="">${t('open.assign')}</option>
+              ${addable.map((g) => html`<option value=${g.id}>${g.name}</option>`)}
+            </select>`}
+          </li>`;
+        })}
+      </ul>
+      <p class="muted small">${t('open.assignHint')}</p>
+    <//>
+  `;
+}
+
+// ───────────────────────── sessions ─────────────────────────
+
+function Sessions({ view, call, d }) {
+  const [date, setDate] = useState('');
+  const [start, setStart] = useState('19:00');
+  const [end, setEnd] = useState('23:00');
+  const [cap, setCap] = useState('');
+  const editable = view.series.status !== 'finished';
+
+  const add = async (e) => {
+    e.preventDefault();
+    const startsAt = zurichToIso(date, start);
+    let endsAt = zurichToIso(date, end);
+    if (endsAt <= startsAt) endsAt = new Date(new Date(endsAt).getTime() + 86_400_000).toISOString(); // past midnight
+    await d.run(() => call('POST', '/sessions', { startsAt, endsAt, capacity: cap ? Number(cap) : null }));
+    setDate('');
+    setCap('');
+  };
+
+  return html`
+    <${Section} title=${t('sessions.title', { n: view.sessions.filter((s) => s.status === 'planned').length })} open=${view.series.status === 'preferences'}>
+      <ul class="cards">
+        ${view.sessions.map((s) => {
+          const { want, ifNeeded } = interestFor(view, s.id);
+          return html`<li class=${'card' + (s.status !== 'planned' ? ' dim' : '')} key=${s.id}>
+            <div class="card-head">
+              <strong>${sessionLabel(s)}</strong>
+              <span class="muted small">${t('session.capacity', { capacity: s.capacity })}</span>
+            </div>
+            <div class="small">
+              ${t('session.want', { n: want.length })} · ${t('session.ifNeeded', { n: ifNeeded.length })}
+              ${s.status === 'dropped' && html` · <strong>${t('session.dropped')}</strong>`}
+            </div>
+            ${s.status !== 'cancelled' && editable &&
+            html`<div class="row small">
+              <label class="inline"><input type="checkbox" checked=${s.keep} onChange=${(e) => d.run(() => call('PUT', `/sessions/${s.id}/keep`, { keep: e.target.checked }))} /> ${t('sessions.keep')}</label>
+              <button class="link danger small" onClick=${() => confirm(t('sessions.cancelConfirm')) && d.run(() => call('POST', `/sessions/${s.id}/cancel`))}>${t('sessions.cancel')}</button>
+            </div>`}
+          </li>`;
+        })}
+      </ul>
+      ${editable &&
+      html`<form class="card" onSubmit=${add}>
+        <h3>${t('sessions.add')}</h3>
+        <div class="grid3">
+          <label>${t('sessions.date')}<input type="date" required value=${date} onInput=${(e) => setDate(e.target.value)} /></label>
+          <label>${t('sessions.start')}<input type="time" required value=${start} onInput=${(e) => setStart(e.target.value)} /></label>
+          <label>${t('sessions.end')}<input type="time" required value=${end} onInput=${(e) => setEnd(e.target.value)} /></label>
+        </div>
+        <label>${t('sessions.capacityOverride', { capacity: view.series.capacity })}
+          <input type="number" min="1" max="500" value=${cap} placeholder=${view.series.capacity} onInput=${(e) => setCap(e.target.value)} />
+        </label>
+        <p class="muted small">${t('sessions.tzHint')}</p>
+        <button type="submit" disabled=${d.busy || !date}>${t('sessions.addButton')}</button>
+      </form>`}
+    <//>
+  `;
+}
+
+// ───────────────────────── guests ─────────────────────────
+
+function Guests({ view, call, d }) {
+  const [name, setName] = useState('');
+  const [newLink, setNewLink] = useState(null);
+  const [editing, setEditing] = useState(null);
+
+  const addManual = async (e) => {
+    e.preventDefault();
+    const r = await d.run(() => call('POST', '/guests', { name: name.trim() }));
+    setNewLink({ name: name.trim(), secret: r.secret });
+    setName('');
+    setEditing(r.guestId);
+  };
+
+  return html`
+    <${Section} title=${t('guests.title', { n: view.guests.length })} open=${false}>
+      <ul class="plain guest-list">
+        ${view.guests.map((g) => html`<${GuestRow} key=${g.id} g=${g} view=${view} call=${call} d=${d}
+          editing=${editing === g.id} onEdit=${() => setEditing(editing === g.id ? null : g.id)} />`)}
+      </ul>
+      ${view.guests.length === 0 && html`<p class="muted">${t('guests.none')}</p>`}
+
+      <form class="card" onSubmit=${addManual}>
+        <h3>${t('guests.addManual')}</h3>
+        <p class="muted small">${t('guests.addManualHint')}</p>
+        <label>${t('join.name')}<input required maxlength="60" value=${name} onInput=${(e) => setName(e.target.value)} /></label>
+        <button type="submit" disabled=${d.busy || !name.trim()}>${t('guests.add')}</button>
+      </form>
+      ${newLink &&
+      html`<div class="notice"><${CopyLink} url=${linkFor.guest(newLink.secret)} label=${t('guests.linkFor', { name: newLink.name })} note=${t('guests.linkNote')} /></div>`}
+    <//>
+  `;
+}
+
+function GuestRow({ g, view, call, d, editing, onEdit }) {
+  const [prefs, setPrefs] = useState(prefsOf(g));
+  const [link, setLink] = useState(null);
+  useEffect(() => setPrefs(prefsOf(g)), [editing]);
+  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const want = g.ranking.filter((r) => !r.ifNeeded).length;
+
+  return html`
+    <li class="guest">
+      <div class="row space">
+        <span>
+          <strong>${g.name}</strong>
+          ${g.manual && html` <${Chip} kind="soft">${t('guests.manual')}<//>`}
+          <span class="muted small"> · ${t('guests.summary', { desired: g.desired, want, ifNeeded: g.ranking.length - want })}</span>
+        </span>
+        <button class="link small" onClick=${onEdit}>${editing ? t('common.close') : t('common.edit')}</button>
+      </div>
+      ${g.ranking.length > 0 && !editing &&
+      html`<div class="small muted">${g.ranking.map((r, i) => {
+        const s = view.sessions.find((x) => x.id === r.sessionId);
+        return s ? html`<span key=${r.sessionId}>${i + 1}. ${sessionLabel(s)}${r.ifNeeded ? ' (' + t('rank.ifNeededShort') + ')' : ''}${r.comment ? ' – ' + r.comment : ''}${i < g.ranking.length - 1 ? ' · ' : ''}</span>` : null;
+      })}</div>`}
+
+      ${editing &&
+      html`<div class="card">
+        <h3>${t('guests.prefsFor', { name: g.name })}</h3>
+        ${view.series.status !== 'preferences' && html`<p class="muted small">${t('guests.prefsLate')}</p>`}
+        <${RankingEditor} sessions=${planned} value=${prefs} onChange=${setPrefs} maxPerGuest=${view.series.maxPerGuest} guests=${view.guests} meId=${g.id} />
+        <button disabled=${d.busy} onClick=${() => d.run(() => call('PUT', `/guests/${g.id}/preferences`, prefs))}>${t('common.save')}</button>
+
+        <h3>${t('guests.reserved')}</h3>
+        <p class="muted small">${t('guests.reservedHint')}</p>
+        ${planned.map(
+          (s) => html`<label class="inline" key=${s.id}>
+            <input type="checkbox" checked=${g.reserved.includes(s.id)}
+              onChange=${(e) => d.run(() => call(e.target.checked ? 'PUT' : 'DELETE', `/guests/${g.id}/reservations/${s.id}`))} />
+            ${sessionLabel(s)}
+          </label>`,
+        )}
+
+        <h3>${t('guests.link')}</h3>
+        ${link
+          ? html`<${CopyLink} url=${linkFor.guest(link)} note=${t('guests.linkNote')} />`
+          : html`<button class="secondary small" onClick=${async () => confirm(t('guests.newLinkConfirm')) && setLink((await d.run(() => call('POST', `/guests/${g.id}/link`), { reload: false })).secret)}>${t('guests.newLink')}</button>`}
+
+        <p><button class="danger small" onClick=${() => confirm(t('guests.removeConfirm', { name: g.name })) && d.run(() => call('DELETE', `/guests/${g.id}`))}>${t('guests.remove')}</button></p>
+      </div>`}
+    </li>
+  `;
+}
+
+// ───────────────────────── settings ─────────────────────────
+
+function Settings({ view, call, d }) {
+  const s = view.series;
+  const dl = s.deadline ? isoToZurich(s.deadline) : { date: '', time: '20:00' };
+  const [f, setF] = useState({ ...s, dDate: dl.date, dTime: dl.time });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (e) => {
+    e.preventDefault();
+    await d.run(() =>
+      call('PATCH', '', {
+        title: f.title.trim(),
+        description: f.description,
+        capacity: Number(f.capacity),
+        minToRun: Number(f.minToRun),
+        maxPerGuest: Number(f.maxPerGuest),
+        offerHours: Number(f.offerHours),
+        deadline: f.dDate ? zurichToIso(f.dDate, f.dTime || '20:00') : null,
+      }),
+    );
+  };
+  return html`
+    <${Section} title=${t('settings.section')} open=${false}>
+      <form onSubmit=${save}>
+        <label>${t('settings.title')}<input required maxlength="100" value=${f.title} onInput=${set('title')} /></label>
+        <label>${t('settings.description')}<textarea rows="4" maxlength="4000" value=${f.description} onInput=${set('description')} /></label>
+        <div class="grid3">
+          <label>${t('settings.capacity')}<input type="number" min="1" max="500" value=${f.capacity} onInput=${set('capacity')} /></label>
+          <label>${t('settings.minToRun')}<input type="number" min="0" max="500" value=${f.minToRun} onInput=${set('minToRun')} /></label>
+          <label>${t('settings.maxPerGuest')}<input type="number" min="1" max="100" value=${f.maxPerGuest} onInput=${set('maxPerGuest')} /></label>
+        </div>
+        <div class="grid3">
+          <label>${t('settings.deadlineDate')}<input type="date" value=${f.dDate} onInput=${set('dDate')} /></label>
+          <label>${t('settings.deadlineTime')}<input type="time" value=${f.dTime} onInput=${set('dTime')} /></label>
+          <label>${t('settings.offerHours')}<input type="number" min="1" max="168" value=${f.offerHours} onInput=${set('offerHours')} /></label>
+        </div>
+        <p class="muted small">${t('settings.hint')}</p>
+        <button type="submit" disabled=${d.busy}>${t('common.save')}</button>
+      </form>
+    <//>
+  `;
+}
+
+// ───────────────────────── co-hosts (owner only) ─────────────────────────
+
+function Cohosts({ view, d, seriesId }) {
+  const owner = ownerSeriesApi(seriesId);
+  const list = useData(() => owner('GET', '/cohosts'), [seriesId]);
+  const [label, setLabel] = useState('');
+  const [created, setCreated] = useState(null);
+
+  const add = async (e) => {
+    e.preventDefault();
+    const r = await d.run(() => owner('POST', '/cohosts', { label: label.trim() || '—' }), { reload: false });
+    setCreated({ label: label.trim(), secret: r.secret });
+    setLabel('');
+    list.reload();
+  };
+
+  return html`
+    <${Section} title=${t('cohosts.title')} open=${false}>
+      <p class="muted small">${t('cohosts.hint')}</p>
+      <ul class="plain">
+        ${(list.data?.cohosts ?? []).map(
+          (c) => html`<li key=${c.id} class="row space">
+            <span>${c.label} ${c.revoked_at && html`<span class="muted small">(${t('cohosts.revoked')})</span>`}</span>
+            ${!c.revoked_at && html`<button class="link danger small" onClick=${async () => {
+              if (!confirm(t('cohosts.revokeConfirm'))) return;
+              await d.run(() => owner('DELETE', `/cohosts/${c.id}`), { reload: false });
+              list.reload();
+            }}>${t('cohosts.revoke')}</button>`}
+          </li>`,
+        )}
+      </ul>
+      <form class="row" onSubmit=${add}>
+        <input maxlength="40" placeholder=${t('cohosts.label')} value=${label} onInput=${(e) => setLabel(e.target.value)} />
+        <button type="submit" disabled=${d.busy}>${t('cohosts.add')}</button>
+      </form>
+      ${created && html`<div class="notice"><${CopyLink} url=${linkFor.cohost(created.secret)} label=${t('cohosts.linkFor', { name: created.label })} note=${t('cohosts.linkNote')} /></div>`}
+
+      <h3>${t('manage.danger')}</h3>
+      <button class="danger" onClick=${async () => {
+        if (prompt(t('manage.deleteConfirm', { title: view.series.title })) !== view.series.title) return;
+        await d.run(() => owner('DELETE', ''), { reload: false });
+        location.href = '/admin';
+      }}>${t('manage.delete')}</button>
+    <//>
+  `;
+}

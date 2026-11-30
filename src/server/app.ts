@@ -1,11 +1,14 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { DomainError, SeriesService } from '../domain/service.ts';
+import { frontend } from './frontend.ts';
 
 export interface AppOptions {
   svc: SeriesService;
   /** Email that traefik-forward-auth must report in X-Forwarded-User for owner routes. */
   ownerEmail?: string;
   logger?: boolean;
+  /** Serve the web pages (default true). */
+  frontend?: boolean;
 }
 
 const STATUS: Record<string, number> = { not_found: 404, forbidden: 403, invalid: 400, closed: 409, expired: 410 };
@@ -40,6 +43,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   });
 
   app.get('/healthz', async () => ({ ok: true }));
+
+  if (opts.frontend !== false) app.register(frontend);
 
   // ───────────────────────── owner (behind traefik-forward-auth) ─────────────────────────
 
