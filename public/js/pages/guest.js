@@ -58,6 +58,7 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
 
       ${isNew && html`<${NewGuestNotice} token=${token} onDone=${() => d.reload()} />`}
       <${ErrorBox} error=${d.error} />
+      <${Messages} messages=${view.messages} />
       <${Offers} view=${view} call=${call} d=${d} />
       <${PushCard} call=${call} lang=${lang} prominent=${true} />
 
@@ -228,5 +229,22 @@ function SessionCard({ s, view, call, d }) {
         ${!seat && atMax && html`<p class="muted small">${t('session.atMax')}</p>`}
       `}
     </li>
+  `;
+}
+
+function Messages({ messages }) {
+  if (!messages?.length) return null;
+  const recent = (m) => Date.now() - new Date(m.createdAt).getTime() < 7 * 86_400_000;
+  return html`
+    <${Section} title=${t('guest.messages')} open=${messages.some(recent)}>
+      <ul class="plain messages">
+        ${messages.map(
+          (m) => html`<li key=${m.id} class=${recent(m) ? 'message new' : 'message'}>
+            <div class="muted small">${fmtDateTime(m.createdAt)}</div>
+            <div class="description">${m.body}</div>
+          </li>`,
+        )}
+      </ul>
+    <//>
   `;
 }

@@ -55,6 +55,7 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
 
       ${(series.status === 'review') && html`<${Review} ...${ctx} />`}
       ${series.status === 'open' && html`<${OpenPhase} ...${ctx} />`}
+      <${MessagesSection} ...${ctx} />
       <${Sessions} ...${ctx} />
       <${Guests} ...${ctx} />
       <${Section} title=${t('push.title')} open=${false}>
@@ -348,6 +349,7 @@ function GuestRow({ g, view, call, d, editing, onEdit }) {
       <div class="row space">
         <span>
           <strong>${g.name}</strong>
+          ${view.pushDevices?.[g.id] > 0 && html` <span title=${t('guests.pushOn')} aria-label=${t('guests.pushOn')}>🔔</span>`}
           ${g.manual && html` <${Chip} kind="soft">${t('guests.manual')}<//>`}
           <span class="muted small"> · ${t('guests.summary', { desired: g.desired, want, ifNeeded: g.ranking.length - want })}</span>
         </span>
@@ -473,6 +475,79 @@ function Cohosts({ view, d, seriesId }) {
         await d.run(() => owner('DELETE', ''), { reload: false });
         location.href = '/admin';
       }}>${t('manage.delete')}</button>
+    <//>
+  `;
+}
+
+// ───────────────────────── messages to guests ─────────────────────────
+
+function MessagesSection({ view, call, d }) {
+  const history = useData(() => call('GET', '/messages'), [view.series.id]);
+  const [to, setTo] = useState('all');
+  const [chosen, setChosen] = useState([]);
+  const [text, setText] = useState('');
+  const [result, setResult] = useState(null);
+  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const seated = (s) => [...s.confirmed, ...s.offered.map((o) => o.guestId)];
+  const bell = (id) => (view.pushDevices?.[id] > 0 ? ' 🔔' : '');
+  const toggle = (id) => setChosen(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  const target = to === 'all' ? { all: true } : to === 'choose' ? { guestIds: chosen } : { sessionId: to };
+  const count = to === 'all' ? view.guests.length : to === 'choose' ? chosen.length : seated(planned.find((s) => s.id === to) ?? { confirmed: [], offered: [] }).length;
+
+  const send = async (e) => {
+    e.preventDefault();
+    const r = await d.run(() => call('POST', '/messages', { text: text.trim(), to: target }), { reload: false });
+    setResult(r.recipients);
+    setText('');
+    history.reload();
+  };
+
+  return html`
+    <${Section} title=${t('msg.title')} open=${false} id="messages">
+      <form onSubmit=${send}>
+        <label>${t('msg.to')}
+          <select value=${to} onChange=${(e) => setTo(e.target.value)}>
+            <option value="all">${t('msg.toAll', { n: view.guests.length })}</option>
+            ${view.series.status === 'open' &&
+            planned.map((s) => html`<option value=${s.id}>${t('msg.toSession', { date: sessionLabel(s), n: seated(s).length })}</option>`)}
+            <option value="choose">${t('msg.toChoose')}</option>
+          </select>
+        </label>
+        ${to === 'choose' &&
+        html`<div class="chips">
+          ${view.guests.map(
+            (g) => html`<button type="button" class=${'chip toggle' + (chosen.includes(g.id) ? ' on' : '')} aria-pressed=${chosen.includes(g.id)}
+              onClick=${() => toggle(g.id)}>${g.name}${bell(g.id)}</button>`,
+          )}
+        </div>`}
+        <label>${t('msg.text')}
+          <textarea rows="3" maxlength="500" placeholder=${t('msg.placeholder')} value=${text} onInput=${(e) => setText(e.target.value)} />
+        </label>
+        <p class="muted small">${view.pushEnabled ? t('msg.hint') : t('msg.pushOff')}</p>
+        <button type="submit" disabled=${d.busy || !text.trim() || count === 0}>${t('msg.send', { n: count })}</button>
+      </form>
+
+      ${result &&
+      html`<div class="notice">
+        <strong>${t('msg.sent', { n: result.length, pushed: result.filter((r) => r.devices > 0).length })}</strong>
+        <ul class="plain small">
+          ${result.map(
+            (r) => html`<li key=${r.guestId}>${nameOf(view, r.guestId)}: ${r.devices > 0 ? html`<span class="ok">✓ ${t('msg.notified')}</span>` : html`<span class="muted">${t('msg.noPush')}</span>`}</li>`,
+          )}
+        </ul>
+      </div>`}
+
+      <h3>${t('msg.history')}</h3>
+      ${history.data?.messages.length === 0 && html`<p class="muted small">${t('msg.none')}</p>`}
+      <ul class="plain">
+        ${(history.data?.messages ?? []).map(
+          (m) => html`<li key=${m.id} class="message">
+            <div class="muted small">${fmtDateTime(m.createdAt)}${m.sender && m.sender !== 'owner' ? ' · ' + m.sender : ''}</div>
+            <div class="description">${m.body}</div>
+            <div class="chips small">${m.recipients.map((r) => html`<${Chip} key=${r.guestId} kind=${r.devices > 0 ? 'good' : 'soft'}>${r.devices > 0 ? '🔔 ' : ''}${r.name}<//>`)}</div>
+          </li>`,
+        )}
+      </ul>
     <//>
   `;
 }

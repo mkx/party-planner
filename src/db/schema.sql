@@ -128,3 +128,19 @@ CREATE TABLE IF NOT EXISTS reminder_sent (
   key        TEXT PRIMARY KEY,
   created_at TEXT NOT NULL
 );
+
+-- Messages from organizers to guests ("please bring a dessert").
+CREATE TABLE IF NOT EXISTS message (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  body       TEXT NOT NULL,
+  sender     TEXT NOT NULL DEFAULT '',  -- 'owner' or co-host label
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS message_recipient (
+  message_id INTEGER NOT NULL REFERENCES message(id) ON DELETE CASCADE,
+  guest_id   TEXT NOT NULL REFERENCES guest(id) ON DELETE CASCADE,
+  devices    INTEGER NOT NULL DEFAULT 0, -- devices the push reached
+  PRIMARY KEY (message_id, guest_id)
+);
+CREATE INDEX IF NOT EXISTS message_recipient_guest ON message_recipient(guest_id);

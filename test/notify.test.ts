@@ -252,3 +252,94 @@ test('push API: key route, subscribe validation, unsubscribe', async () => {
   assert.equal((await noPush.inject({ url: '/api/push/key' })).statusCode, 404);
   void id;
 });
+
+test('organizer message: pushed right away in each guest’s language, stored for their page, delivery reported', async () => {
+  const { svc, notifier, sent, id, s1, join } = setup();
+  const anna = join('Anna', 'de');
+  const ben = join('Ben', 'en');
+  const grandpa = svc.addManualGuest(id, 'Grandpa').guestId;
+  notifier.subscribe({ guestId: anna }, sub('anna-phone'), 'de');
+  notifier.subscribe({ guestId: anna }, sub('anna-laptop'), 'de');
+  const app = buildApp({ svc, notifier, vapidPublicKey: 'K', ownerEmail: 'me@x.ch', frontend: false });
+  const owner = { [CSRF_HEADER]: '1', 'x-forwarded-user': 'me@x.ch' };
+
+  const v = (await app.inject({ url: `/api/admin/series/${id}`, headers: owner })).json();
+  assert.deepEqual(v.pushDevices, { [anna]: 2 });
+
+  const r = await app.inject({
+    method: 'POST',
+    url: `/api/admin/series/${id}/messages`,
+    headers: owner,
+    payload: { text: 'Bitte bring ein Dessert mit 🍰', to: { guestIds: [anna, ben, grandpa] } },
+  });
+  assert.equal(r.statusCode, 201);
+  assert.deepEqual(
+    Object.fromEntries(r.json().recipients.map((x: any) => [x.guestId, x.devices])),
+    { [anna]: 2, [ben]: 0, [grandpa]: 0 },
+  );
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0]!.payload.title, 'Fondue: Nachricht der Organisation');
+  assert.equal(sent[0]!.payload.body, 'Bitte bring ein Dessert mit 🍰');
+  assert.equal(sent[0]!.payload.url, `/g?s=${id}`);
+
+  // Ben sees it on his page even without notifications
+  const benToken = svc.regenerateGuestLink(ben);
+  const gv = (await app.inject({ url: '/api/guest/', headers: { 'x-guest-token': benToken } })).json();
+  assert.equal(gv.messages[0].body, 'Bitte bring ein Dessert mit 🍰');
+
+  // History for organizers
+  const h = (await app.inject({ url: `/api/admin/series/${id}/messages`, headers: owner })).json();
+  assert.equal(h.messages[0].sender, 'owner');
+  assert.deepEqual(h.messages[0].recipients.map((x: any) => [x.name, x.devices]), [['Anna', 2], ['Ben', 0], ['Grandpa', 0]]);
+  void s1;
+});
+
+test('organizer message to everyone in a session; co-host as sender; guests of other series rejected', async () => {
+  const { svc, notifier, id, s1, join } = setup();
+  const a = join('Anna');
+  const b = join('Ben');
+  svc.setPreferences(a, { ranking: [{ sessionId: s1 }], aboveDivider: 1, desired: 1 });
+  svc.setPreferences(b, { ranking: [{ sessionId: s1 }], aboveDivider: 1, desired: 1 });
+  svc.runAllocation(id, 1);
+  svc.publish(id);
+  const seated = svc.view(id).sessions[0]!.confirmed;
+  const app = buildApp({ svc, notifier, frontend: false });
+  const co = svc.addCohost(id, 'Sam');
+  const h = { [CSRF_HEADER]: '1', 'x-cohost-token': co.secret };
+  const r = await app.inject({ method: 'POST', url: '/api/cohost/messages', headers: h, payload: { text: 'Bring cheese', to: { sessionId: s1 } } });
+  assert.deepEqual(r.json().recipients.map((x: any) => x.guestId), seated);
+  assert.equal(svc.listMessages(id)[0]!.sender, 'Sam');
+
+  const other = svc.createSeries({ title: 'Other' });
+  const stranger = svc.join(other.id, other.joinSecret, 'Stranger').guestId;
+  const bad = await app.inject({ method: 'POST', url: '/api/cohost/messages', headers: h, payload: { text: 'x', to: { guestIds: [stranger] } } });
+  assert.equal(bad.statusCode, 404);
+  const empty = await app.inject({ method: 'POST', url: '/api/cohost/messages', headers: h, payload: { text: 'x', to: {} } });
+  assert.equal(empty.statusCode, 400);
+});
+
+test('test notification goes to exactly this device and role', async () => {
+  const { svc, notifier, sent, id, join } = setup();
+  const a = join('Anna', 'fr');
+  notifier.subscribe({ guestId: a }, sub('phone'), 'fr');
+  notifier.subscribe({ owner: true }, sub('phone'), 'en');
+  const app = buildApp({ svc, notifier, vapidPublicKey: 'K', ownerEmail: 'me@x.ch', frontend: false });
+  const token = svc.regenerateGuestLink(a);
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/guest/push/test',
+    headers: { [CSRF_HEADER]: '1', 'x-guest-token': token },
+    payload: { endpoint: sub('phone').endpoint },
+  });
+  assert.deepEqual(r.json(), { delivered: true });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.payload.body, 'Notification de test – ça marche ! 🎉');
+  assert.equal(sent[0]!.payload.url, `/g?s=${id}`);
+  const none = await app.inject({
+    method: 'POST',
+    url: '/api/guest/push/test',
+    headers: { [CSRF_HEADER]: '1', 'x-guest-token': token },
+    payload: { endpoint: sub('other').endpoint },
+  });
+  assert.equal(none.statusCode, 404);
+});

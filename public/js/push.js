@@ -57,3 +57,11 @@ export async function disablePush(call) {
   const sub = await browserSubscription();
   if (sub) await call('DELETE', '/push', { endpoint: sub.endpoint });
 }
+
+/** Send a test notification to this device for this role. Returns true if delivered to the push service. */
+export async function sendTestPush(call) {
+  const sub = await browserSubscription();
+  if (!sub) return false;
+  const { delivered } = await call('POST', '/push/test', { endpoint: sub.endpoint });
+  return delivered;
+}

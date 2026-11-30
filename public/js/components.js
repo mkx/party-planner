@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useCallback } from './lib.js';
 import { t, LANGS, getLang, errorText } from './i18n.js';
 import { fmtRange } from './time.js';
-import { pushState, enablePush, disablePush } from './push.js';
+import { pushState, enablePush, disablePush, sendTestPush } from './push.js';
 
 // ───────────────────────── layout ─────────────────────────
 
@@ -284,9 +284,21 @@ export function PushCard({ call, lang, prominent = false, hint }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [test, setTest] = useState(null);
   useEffect(() => {
     pushState(call).then(setState, () => setState('unsupported'));
   }, []);
+  const runTest = async () => {
+    setBusy(true);
+    setTest(null);
+    try {
+      setTest((await sendTestPush(call)) ? 'sent' : 'failed');
+    } catch {
+      setTest('failed');
+    } finally {
+      setBusy(false);
+    }
+  };
   // Keep the language of organizer pushes in sync with the page.
   useEffect(() => {
     if (state === 'on') enablePush(call, lang).catch(() => {});
@@ -318,7 +330,12 @@ export function PushCard({ call, lang, prominent = false, hint }) {
         <button disabled=${busy} onClick=${() => act(() => enablePush(call, lang), 'on')}>${t('push.enable')}</button>`}
       ${state === 'on' &&
       html`<p class="small ok">✓ ${t('push.on')}</p>
-        <button class="link small" disabled=${busy} onClick=${() => act(() => disablePush(call), 'off')}>${t('push.disable')}</button>`}
+        <div class="row">
+          <button class="secondary small" disabled=${busy} onClick=${runTest}>${t('push.test')}</button>
+          <button class="link small" disabled=${busy} onClick=${() => act(() => disablePush(call), 'off')}>${t('push.disable')}</button>
+        </div>
+        ${test === 'sent' && html`<p class="small">${t('push.testSent')}</p>`}
+        ${test === 'failed' && html`<p class="small error">${t('push.testFailed')}</p>`}`}
       <${ErrorBox} error=${error} />
     </div>
   `;

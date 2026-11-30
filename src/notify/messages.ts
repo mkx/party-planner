@@ -12,6 +12,8 @@ const KINDS = [
   'session_reminder',
   'allocation_ready',
   'offer_for_manual_guest',
+  'organizer_message',
+  'test',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 type Dict = Record<Kind, Text> & { lines: Record<string, string>; more: string; digestTitle: string };
@@ -27,6 +29,8 @@ const en: Dict = {
   session_reminder: { title: '{series}: see you soon!', body: '{date}' },
   allocation_ready: { title: '{series}: line-up ready for review', body: 'Check it and publish it.' },
   offer_for_manual_guest: { title: '{series}: seat offer for {name}', body: '{date} – answer for them by {until}.' },
+  organizer_message: { title: '{series}: message from the organizers', body: '{text}' },
+  test: { title: 'Party Planner', body: 'Test notification – it works! 🎉' },
   digestTitle: '{series}: {n} updates',
   more: '… and {n} more',
   lines: {
@@ -51,6 +55,8 @@ const de: Dict = {
   session_reminder: { title: '{series}: bis bald!', body: '{date}' },
   allocation_ready: { title: '{series}: Einteilung bereit zur Prüfung', body: 'Prüfen und veröffentlichen.' },
   offer_for_manual_guest: { title: '{series}: Platzangebot für {name}', body: '{date} – bitte bis {until} für sie/ihn antworten.' },
+  organizer_message: { title: '{series}: Nachricht der Organisation', body: '{text}' },
+  test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeiten',
   more: '… und {n} weitere',
   lines: {
@@ -75,6 +81,8 @@ const gsw: Dict = {
   session_reminder: { title: '{series}: bis bald!', body: '{date}' },
   allocation_ready: { title: '{series}: Iiteilig parat zum Aaluege', body: 'Prüefe und veröffentliche.' },
   offer_for_manual_guest: { title: '{series}: Platzaagebot für {name}', body: '{date} – bitte bis {until} für si/ihn antworte.' },
+  organizer_message: { title: '{series}: Nachricht vo de Organisation', body: '{text}' },
+  test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeite',
   more: '… und {n} witeri',
   lines: {
@@ -99,6 +107,8 @@ const fr: Dict = {
   session_reminder: { title: '{series} : à bientôt !', body: '{date}' },
   allocation_ready: { title: '{series} : répartition prête à vérifier', body: 'Vérifie-la et publie-la.' },
   offer_for_manual_guest: { title: '{series} : offre de place pour {name}', body: '{date} – réponds pour cette personne d’ici {until}.' },
+  organizer_message: { title: '{series} : message de l’organisation', body: '{text}' },
+  test: { title: 'Party Planner', body: 'Notification de test – ça marche ! 🎉' },
   digestTitle: '{series} : {n} nouveautés',
   more: '… et {n} de plus',
   lines: {
@@ -123,6 +133,8 @@ const it: Dict = {
   session_reminder: { title: '{series}: a presto!', body: '{date}' },
   allocation_ready: { title: '{series}: suddivisione pronta da controllare', body: 'Controllala e pubblicala.' },
   offer_for_manual_guest: { title: '{series}: offerta di posto per {name}', body: '{date} – rispondi per questa persona entro {until}.' },
+  organizer_message: { title: '{series}: messaggio dall’organizzazione', body: '{text}' },
+  test: { title: 'Party Planner', body: 'Notifica di prova – funziona! 🎉' },
   digestTitle: '{series}: {n} novità',
   more: '… e altre {n}',
   lines: {

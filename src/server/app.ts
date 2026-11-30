@@ -61,8 +61,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     return { key: opts.vapidPublicKey };
   });
 
-  /** PUT/DELETE <prefix>/push for one kind of recipient. */
-  const pushRoutes = (r: FastifyInstance, target: (req: FastifyRequest) => Target) => {
+  /** PUT/DELETE <prefix>/push for one kind of recipient. `pageUrl`: where a test notification leads. */
+  const pushRoutes = (r: FastifyInstance, target: (req: FastifyRequest) => Target, pageUrl: (req: FastifyRequest) => string) => {
     r.put('/push', { schema: { body: pushSchema } }, async (req, reply) => {
       if (!opts.notifier) return reply.code(404).send({ error: 'not_found', message: 'push not configured' });
       const b = body(req);
@@ -77,6 +77,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     r.post('/push/status', { schema: { body: obj({ endpoint: str(1000) }, ['endpoint']) } }, async (req) => ({
       subscribed: !!opts.notifier?.isSubscribed(target(req), body(req).endpoint),
     }));
+    r.post('/push/test', { schema: { body: obj({ endpoint: str(1000) }, ['endpoint']) } }, async (req, reply) => {
+      if (!opts.notifier) return reply.code(404).send({ error: 'not_found', message: 'push not configured' });
+      return { delivered: await opts.notifier.sendTest(target(req), body(req).endpoint, pageUrl(req)) };
+    });
   };
 
   if (opts.frontend !== false) app.register(frontend);
@@ -92,7 +96,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
     owner.get('/series', async () => ({ series: svc.listSeries() }));
 
-    pushRoutes(owner, () => ({ owner: true }));
+    pushRoutes(owner, () => ({ owner: true }), () => '/admin');
 
     owner.post('/series', { schema: { body: seriesSettingsSchema(true) } }, async (req, reply) => {
       const b = body(req);
@@ -117,7 +121,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       return { ok: true };
     });
 
-    owner.register(async (m) => manageRoutes(m, svc, (req) => params(req).id!), { prefix: '/series/:id' });
+    owner.register(async (m) => manageRoutes(m, svc, opts.notifier, (req) => params(req).id!, () => 'owner'), { prefix: '/series/:id' });
   }, { prefix: '/api/admin' });
 
   // ───────────────────────── co-host (secret in X-Cohost-Token) ─────────────────────────
@@ -125,13 +129,15 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.register(async (co) => {
     co.decorateRequest('seriesId', '');
     co.decorateRequest('cohostId', '');
+    co.decorateRequest('cohostLabel', '');
     co.addHook('onRequest', async (req) => {
       const c = svc.cohostByToken(String(req.headers['x-cohost-token'] ?? ''));
       (req as any).seriesId = c.series_id;
       (req as any).cohostId = c.id;
+      (req as any).cohostLabel = c.label;
     });
-    pushRoutes(co, (req) => ({ cohostId: (req as any).cohostId }));
-    manageRoutes(co, svc, (req) => (req as any).seriesId);
+    pushRoutes(co, (req) => ({ cohostId: (req as any).cohostId }), (req) => `/h?s=${encodeURIComponent((req as any).seriesId)}`);
+    manageRoutes(co, svc, opts.notifier, (req) => (req as any).seriesId, (req) => (req as any).cohostLabel || 'co-host');
   }, { prefix: '/api/cohost' });
 
   // ───────────────────────── join (public, secret in body) ─────────────────────────
@@ -193,14 +199,20 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       result: svc.respondOffer(me(req).id, params(req).sid!, body(req).accept),
     }));
 
-    pushRoutes(g, (req) => ({ guestId: me(req).id }));
+    pushRoutes(g, (req) => ({ guestId: me(req).id }), (req) => `/g?s=${encodeURIComponent(me(req).series_id)}`);
   }, { prefix: '/api/guest' });
 
   return app;
 }
 
 /** Series management, shared by owner and co-hosts. */
-function manageRoutes(m: FastifyInstance, svc: SeriesService, seriesOf: (req: FastifyRequest) => string) {
+function manageRoutes(
+  m: FastifyInstance,
+  svc: SeriesService,
+  notifier: Notifier | undefined,
+  seriesOf: (req: FastifyRequest) => string,
+  senderOf: (req: FastifyRequest) => string,
+) {
   // Every guest/session id in a route must belong to the caller's series.
   const guestIn = (req: FastifyRequest) => {
     const gid = params(req).gid!;
@@ -212,7 +224,38 @@ function manageRoutes(m: FastifyInstance, svc: SeriesService, seriesOf: (req: Fa
     return sid;
   };
 
-  m.get('', async (req) => ({ ...svc.view(seriesOf(req)), joinSecret: svc.joinSecret(seriesOf(req)) }));
+  m.get('', async (req) => ({
+    ...svc.view(seriesOf(req)),
+    joinSecret: svc.joinSecret(seriesOf(req)),
+    pushDevices: notifier?.guestDeviceCounts(seriesOf(req)) ?? {},
+    pushEnabled: !!notifier,
+  }));
+
+  // Messages to guests: stored (visible on their page) and pushed right away.
+  m.get('/messages', async (req) => ({ messages: svc.listMessages(seriesOf(req)) }));
+  m.post(
+    '/messages',
+    {
+      schema: {
+        body: obj(
+          {
+            text: { type: 'string', minLength: 1, maxLength: 500 },
+            to: obj({ all: { type: 'boolean' }, sessionId: str(32), guestIds: { type: 'array', maxItems: 500, items: str(32) } }),
+          },
+          ['text', 'to'],
+        ),
+      },
+    },
+    async (req, reply) => {
+      const b = body(req);
+      const seriesId = seriesOf(req);
+      const recipients = svc.messageRecipients(seriesId, b.to);
+      const id = svc.saveMessage(seriesId, b.text, senderOf(req), recipients);
+      const devices = notifier ? await notifier.sendMessage(seriesId, recipients, b.text.trim()) : {};
+      svc.setMessageDelivery(id, devices);
+      return reply.code(201).send({ id, recipients: recipients.map((g) => ({ guestId: g, devices: devices[g] ?? 0 })) });
+    },
+  );
 
   m.patch('', { schema: { body: seriesSettingsSchema(false) } }, async (req) => {
     svc.updateSeries(seriesOf(req), toSettings(body(req)));
@@ -318,7 +361,7 @@ function guestView(svc: SeriesService, guestId: string, seriesId: string) {
     if (pos >= 0) return [{ sessionId: s.id, state: 'waitlist', position: pos + 1 }];
     return [];
   });
-  return { ...v, me: { ...me, lang: svc.guestLang(guestId), seats } };
+  return { ...v, me: { ...me, lang: svc.guestLang(guestId), seats }, messages: svc.guestMessages(guestId) };
 }
 
 // ───────────────────────── schema helpers ─────────────────────────

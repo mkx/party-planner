@@ -102,6 +102,49 @@ export class Notifier {
     return !!this.one('SELECT 1 FROM push_subscription WHERE endpoint = ? AND holder = ?', endpoint, holderOf(target));
   }
 
+  /** Number of devices with notifications on, per guest of a series. */
+  guestDeviceCounts(seriesId: string): Record<string, number> {
+    const rows = this.all(
+      'SELECT p.guest_id, COUNT(*) n FROM push_subscription p JOIN guest g ON g.id = p.guest_id WHERE g.series_id = ? GROUP BY p.guest_id',
+      seriesId,
+    );
+    return Object.fromEntries(rows.map((r) => [r.guest_id, Number(r.n)]));
+  }
+
+  /**
+   * Send a message to guests right away (not via the outbox).
+   * Returns per guest how many devices it reached (0 = notifications off or not deliverable).
+   */
+  async sendMessage(seriesId: string, guestIds: string[], text: string): Promise<Record<string, number>> {
+    const series = this.one('SELECT title FROM series WHERE id = ?', seriesId);
+    const result: Record<string, number> = {};
+    for (const guestId of guestIds) {
+      const guest = this.one('SELECT lang FROM guest WHERE id = ?', guestId);
+      const subs = this.all('SELECT * FROM push_subscription WHERE guest_id = ?', guestId);
+      if (!guest || !subs.length) {
+        result[guestId] = 0;
+        continue;
+      }
+      const t = messages[asLang(guest.lang)].organizer_message;
+      const v = { series: series?.title ?? '', text };
+      result[guestId] = await this.deliver(subs, {
+        title: fill(t.title, v),
+        body: fill(t.body, v),
+        url: `/g?s=${encodeURIComponent(seriesId)}`,
+        tag: `message:${seriesId}:${Date.now()}`,
+      });
+    }
+    return result;
+  }
+
+  /** Send a test notification to one device for one role. Returns true if the push service accepted it. */
+  async sendTest(target: Target, endpoint: string, url: string): Promise<boolean> {
+    const sub = this.one('SELECT * FROM push_subscription WHERE endpoint = ? AND holder = ?', endpoint, holderOf(target));
+    if (!sub) throw new DomainError('not_found', 'notifications are not on for this device');
+    const t = messages[asLang(sub.lang)].test;
+    return (await this.deliver([sub], { title: t.title, body: t.body, url, tag: `test:${Date.now()}` })) > 0;
+  }
+
   // ───────────────────────── reminders ─────────────────────────
 
   /** Queue due reminders into the outbox (each only once). Returns how many were queued. */

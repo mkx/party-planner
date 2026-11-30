@@ -169,3 +169,8 @@ button.chip.toggle.on { background: var(--accent); color: var(--accent-text); bo
 .copylink-label { font-weight: 600; margin-bottom: 4px; }
 .copylink input { font-size: 0.85rem; margin-bottom: 8px; }
 .copylink { margin: 8px 0; }
+
+.messages .message, .message { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.message.new { border-left: 3px solid var(--accent); padding-left: 10px; }
+.push-card { padding: 4px 0 8px; }
+p.error { margin: 6px 0; }

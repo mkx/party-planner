@@ -589,6 +589,69 @@ export class SeriesService {
     }
   }
 
+  // ───────────────────────── messages ─────────────────────────
+
+  /**
+   * Resolve message recipients: all guests, everyone holding a seat (or offer) in a session,
+   * or explicit guest ids. All must belong to the series.
+   */
+  messageRecipients(seriesId: string, to: { all?: boolean; sessionId?: string; guestIds?: string[] }): string[] {
+    const guests = this.all('SELECT id FROM guest WHERE series_id = ? ORDER BY created_at', seriesId).map((r) => r.id as string);
+    if (to.all) return guests;
+    if (to.sessionId) {
+      if (!this.sessionBelongs(to.sessionId, seriesId)) throw new DomainError('not_found', 'session not found');
+      return this.all("SELECT guest_id FROM seat WHERE session_id = ? AND state IN ('confirmed','offered')", to.sessionId).map(
+        (r) => r.guest_id as string,
+      );
+    }
+    const ids = [...new Set(to.guestIds ?? [])];
+    if (ids.some((id) => !guests.includes(id))) throw new DomainError('not_found', 'guest not found');
+    return ids;
+  }
+
+  saveMessage(seriesId: string, body: string, sender: string, guestIds: string[]): number {
+    body = body.trim();
+    if (!body || body.length > 500) throw new DomainError('invalid', 'message required (max 500 chars)');
+    if (!guestIds.length) throw new DomainError('invalid', 'no recipients');
+    return tx(this.db, () => {
+      const id = Number(
+        this.run('INSERT INTO message (series_id, body, sender, created_at) VALUES (?, ?, ?, ?)', seriesId, body, sender, this.now())
+          .lastInsertRowid,
+      );
+      for (const g of guestIds) this.run('INSERT INTO message_recipient (message_id, guest_id) VALUES (?, ?)', id, g);
+      return id;
+    });
+  }
+
+  setMessageDelivery(messageId: number, devices: Record<string, number>): void {
+    for (const [g, n] of Object.entries(devices))
+      this.run('UPDATE message_recipient SET devices = ? WHERE message_id = ? AND guest_id = ?', n, messageId, g);
+  }
+
+  /** Message history for organizers, newest first. */
+  listMessages(seriesId: string, limit = 50) {
+    const msgs = this.all('SELECT * FROM message WHERE series_id = ? ORDER BY id DESC LIMIT ?', seriesId, limit);
+    return msgs.map((m) => ({
+      id: m.id as number,
+      body: m.body as string,
+      sender: m.sender as string,
+      createdAt: m.created_at as string,
+      recipients: this.all(
+        'SELECT r.guest_id, r.devices, g.name FROM message_recipient r JOIN guest g ON g.id = r.guest_id WHERE r.message_id = ? ORDER BY g.name',
+        m.id,
+      ).map((r) => ({ guestId: r.guest_id as string, name: r.name as string, devices: r.devices as number })),
+    }));
+  }
+
+  /** Messages a guest received, newest first. */
+  guestMessages(guestId: string, limit = 20) {
+    return this.all(
+      'SELECT m.id, m.body, m.created_at FROM message m JOIN message_recipient r ON r.message_id = m.id WHERE r.guest_id = ? ORDER BY m.id DESC LIMIT ?',
+      guestId,
+      limit,
+    ).map((m) => ({ id: m.id as number, body: m.body as string, createdAt: m.created_at as string }));
+  }
+
   // ───────────────────────── scheduled jobs ─────────────────────────
 
   /** Series whose preference deadline passed: create the line-up proposal. Returns series ids. */

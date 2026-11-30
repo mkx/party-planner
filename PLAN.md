@@ -60,6 +60,15 @@ with one session and no cap.
 - Guests: deadline reminder (~2 days), published line-up, seat offer
   (+ reminder 2h before expiry), session cancelled, day-before reminder + .ics.
 
+## Messages to guests
+- Organizers (owner and co-hosts) write a short message (≤ 500 chars) to
+  all guests, everyone with a seat on a date, or chosen guests
+  (“please bring a dessert”). Pushed right away in each guest's language;
+  also shown on the guest's page, so guests without notifications and
+  manually added guests see it. Per-guest delivery result and history.
+- Guest list marks guests with notifications on (🔔).
+- “Send test notification” for every role once notifications are on.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.
