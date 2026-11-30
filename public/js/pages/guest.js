@@ -59,6 +59,8 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
       localStorage.setItem(seriesKey, on ? '1' : '0');
     } catch {}
   };
+  // A seat on a date that was fixed early (while the other dates are still open).
+  const hasSeat = me.seats.some((x) => x.state === 'confirmed');
   const toSimple = () => {
     if (needsFullView(view) && !confirm(t('simple.backConfirm'))) return;
     setAdvanced(false);
@@ -83,9 +85,12 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
 
       ${series.status === 'preferences' &&
       (advanced
-        ? html`<${MyPreferences} view=${view} call=${call} d=${d} />
+        ? html`${hasSeat && html`<${MySessions} view=${view} />`}
+            <${MyPreferences} view=${view} call=${call} d=${d} />
             <p><button class="link small" onClick=${toSimple}>← ${t('simple.back')}</button></p>`
-        : html`<${SimplePick} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
+        : hasSeat
+          ? html`<${SimpleBooking} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`
+          : html`<${SimplePick} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
       ${series.status === 'review' && html`<p class="notice">${t('guest.review')}</p>`}
       ${series.status === 'open' &&
       (advanced
@@ -161,7 +166,7 @@ function MyPreferences({ view, call, d }) {
   const me = view.guests.find((g) => g.id === view.me.id);
   const [prefs, setPrefs] = useState(prefsOf(me));
   const [saved, setSaved] = useState(true);
-  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const planned = view.sessions.filter((s) => s.status === 'planned' && !s.final);
   const save = async () => {
     await d.run(() => call('PUT', '/preferences', prefs));
     setSaved(true);
@@ -209,7 +214,8 @@ function MySessions({ view }) {
 }
 
 function SessionCard({ s, view, call, d }) {
-  const status = view.series.status;
+  // A date fixed early behaves like a published one.
+  const status = view.series.status === 'open' || s.final ? 'open' : view.series.status;
   const seat = view.me.seats.find((x) => x.sessionId === s.id);
   const held = view.me.seats.filter((x) => x.state !== 'waitlist').length;
   const free = s.capacity - s.confirmed.length - s.offered.length;
@@ -293,8 +299,10 @@ function needsFullView(view) {
 /** Preference round: tap one date, saved immediately. */
 function SimplePick({ view, call, d, onMore }) {
   const me = view.guests.find((g) => g.id === view.me.id);
-  const picked = me?.ranking[0]?.sessionId ?? null;
-  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const planned = view.sessions.filter((s) => s.status === 'planned' && !s.final);
+  // The pick shown is the guest's first choice among dates that are still open.
+  const picked = me?.ranking.find((r) => planned.some((s) => s.id === r.sessionId))?.sessionId ?? null;
+  const fixed = view.sessions.filter((s) => s.status === 'planned' && s.final);
   const pick = (sessionId) =>
     sessionId !== picked && d.run(() => call('PUT', '/preferences', { ranking: [{ sessionId }], aboveDivider: 1, desired: 1, wishes: [] }));
   return html`
@@ -306,7 +314,32 @@ function SimplePick({ view, call, d, onMore }) {
       ${picked && planned.length > 1 && html`<p class="muted small">${t('simple.flexHint')}</p>`}
       <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
       <p class="muted small">${t('simple.moreHint')}</p>
+      ${fixed.length > 0 && html`<${FixedDates} view=${view} sessions=${fixed} call=${call} d=${d} />`}
     </div>
+  `;
+}
+
+/** Dates whose line-up was fixed early: waitlist place, or book a free seat. */
+function FixedDates({ view, sessions, call, d }) {
+  return html`
+    <h3>${t('guest.fixedTitle')}</h3>
+    <ul class="plain">
+      ${sessions.map((s) => {
+        const seat = view.me.seats.find((x) => x.sessionId === s.id);
+        const free = s.capacity - s.confirmed.length - s.offered.length;
+        return html`<li key=${s.id} class="row space">
+          <span>${sessionLabel(s)}</span>
+          ${seat?.state === 'waitlist'
+            ? html`<span class="small">${t('guest.onWaitlist', { pos: seat.position })}</span>`
+            : seat
+              ? null
+              : free > 0
+                ? html`<button class="small" disabled=${d.busy} onClick=${() => d.run(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.book')}</button>`
+                : html`<span class="row"><span class="muted small">${t('guest.fixedFull')}</span>
+                    <button class="small secondary" disabled=${d.busy} onClick=${() => d.run(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.joinWaitlist')}</button></span>`}
+        </li>`;
+      })}
+    </ul>
   `;
 }
 

@@ -8,7 +8,20 @@ export type DB = DatabaseSync;
 export function openDb(path = ':memory:'): DB {
   const db = new DatabaseSync(path);
   db.exec(schema);
+  migrate(db);
   return db;
+}
+
+/**
+ * Upgrades for databases created by an older version. New tables come from schema.sql
+ * (CREATE TABLE IF NOT EXISTS); new columns of existing tables are added here.
+ */
+function migrate(db: DB): void {
+  const addColumn = (table: string, column: string, type: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  addColumn('session', 'final_at', 'TEXT');
 }
 
 /** Run fn inside a transaction (re-entrant: nested calls join the outer one). */

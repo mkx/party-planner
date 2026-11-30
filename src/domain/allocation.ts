@@ -81,7 +81,7 @@ export function allocate(input: AllocationInput): AllocationResult {
     under.sort(
       (a, b) =>
         (run.seats.get(a.id)?.length ?? 0) - (run.seats.get(b.id)?.length ?? 0) ||
-        interest(input, b.id) - interest(input, a.id) ||
+        interest(input, a.id) - interest(input, b.id) || // least wanted first
         b.start.localeCompare(a.start),
     );
     const victim = under[0]!.id;

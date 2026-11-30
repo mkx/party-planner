@@ -184,3 +184,15 @@ test('no guest is ever placed twice in the same session', () => {
     assert.ok(list.length <= 6);
   }
 });
+
+test('of two dates below the minimum, the less wanted one is dropped first', () => {
+  // Both s1 and s2 get one seat in round 1; s2 is wanted by two people, s1 by one.
+  const r = allocate({
+    ...base,
+    minToRun: 2,
+    sessions: sessions(2),
+    guests: [guest('anna', ['s1', 's2']), guest('ben', ['s2'])],
+  });
+  assert.deepEqual(r.dropped, ['s1']);
+  assert.deepEqual(r.seats.s2!.sort(), ['anna', 'ben']);
+});

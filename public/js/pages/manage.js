@@ -63,8 +63,9 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
         </button>
       <//>
 
+      ${series.status === 'preferences' && view.live && html`<${LiveLineup} ...${ctx} />`}
       ${(series.status === 'review') && html`<${Review} ...${ctx} />`}
-      ${series.status === 'open' && html`<${OpenPhase} ...${ctx} />`}
+      ${(series.status === 'open' || view.sessions.some((s) => s.final)) && html`<${OpenPhase} ...${ctx} />`}
       <${BringSection} ...${ctx} />
       <${MessagesSection} ...${ctx} preset=${msgPreset} />
       <${Sessions} ...${ctx} />
@@ -106,7 +107,7 @@ function Review({ view, call, d }) {
   if (p.error) return html`<${ErrorBox} error=${p.error} />`;
   if (!p.data) return html`<${Loading} />`;
   const { seed, result } = p.data;
-  const sessions = view.sessions.filter((s) => result.seats[s.id]);
+  const sessions = view.sessions.filter((s) => result.seats[s.id] && !s.final);
   const dropped = view.sessions.filter((s) => result.dropped.includes(s.id));
   const unmet = Object.entries(result.unmet);
   const move = (guestId, from, to) => d.run(() => call('POST', '/allocation/move', { guestId, from, to }));
@@ -134,6 +135,8 @@ function Review({ view, call, d }) {
               )}
             </ul>
             ${wl.length > 0 && html`<div class="small"><span class="label">${t('session.waitlist')}</span> ${wl.map((g, i) => html`<${Chip} key=${g} kind="soft">${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
+            <p><button class="secondary small" disabled=${d.busy}
+              onClick=${() => confirm(t('review.fixOnlyConfirm', { date: sessionLabel(s) })) && d.run(() => call('POST', `/sessions/${s.id}/finalize`, {}))}>${t('review.fixOnly')}</button></p>
           </li>`;
         })}
       </ul>
@@ -199,7 +202,9 @@ function MoveSelect({ sessions, current, onMove }) {
 // ───────────────────────── open phase ─────────────────────────
 
 function OpenPhase({ view, call, d }) {
-  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const published = view.series.status === 'open';
+  // Before the line-up is published, only the dates fixed individually are shown here.
+  const planned = view.sessions.filter((s) => s.status === 'planned' && (published || s.final));
   const manualOffers = planned.flatMap((s) =>
     s.offered.filter((o) => view.guests.find((g) => g.id === o.guestId)?.manual).map((o) => ({ ...o, session: s })),
   );
@@ -222,14 +227,14 @@ function OpenPhase({ view, call, d }) {
       </ul>
     </div>`}
 
-    <${Section} title=${t('open.lineup')}>
+    <${Section} title=${published ? t('open.lineup') : t('live.fixed')}>
       <ul class="cards">
         ${planned.map((s) => {
           const inSession = new Set([...s.confirmed, ...s.offered.map((o) => o.guestId)]);
           const addable = view.guests.filter((g) => !inSession.has(g.id));
           return html`<li class="card" key=${s.id}>
             <div class="card-head">
-              <strong>${sessionLabel(s)}</strong>
+              <strong>${sessionLabel(s)} ${s.final && !published ? html`<span class="badge badge-open">${t('live.fixedBadge')}</span>` : ''}</strong>
               <span class=${'seats' + (s.confirmed.length >= s.capacity ? ' full' : '')}>${t('session.seats', { taken: s.confirmed.length, capacity: s.capacity })}</span>
             </div>
             <div class="small">
@@ -250,6 +255,8 @@ function OpenPhase({ view, call, d }) {
               <option value="">${t('open.assign')}</option>
               ${addable.map((g) => html`<option value=${g.id}>${g.name}</option>`)}
             </select>`}
+            ${s.final && !published &&
+            html`<p><button class="link small" disabled=${d.busy} onClick=${() => confirm(t('live.reopenConfirm', { date: sessionLabel(s) })) && act(() => call('POST', `/sessions/${s.id}/reopen`))}>${t('live.reopen')}</button></p>`}
           </li>`;
         })}
       </ul>
@@ -650,6 +657,60 @@ function BringSection({ view, call, d }) {
         })}
       </ul>
       ${view.series.status !== 'open' && html`<p class="muted small">${t('bring.beforeOpen')}</p>`}
+    <//>
+  `;
+}
+
+// ───────────────────────── live line-up (preference round) ─────────────────────────
+
+function reasonText(view, r) {
+  if (r.type === 'belowMin') return t('live.reason.belowMin', { interested: r.interested, min: r.min });
+  if (r.type === 'draw') return t('live.reason.draw');
+  if (r.type === 'prefers') {
+    const s = view.sessions.find((x) => x.id === r.sessionId);
+    return t('live.reason.prefers', { name: nameOf(view, r.guestId), date: s ? sessionLabel(s) : '?' });
+  }
+  return r.type;
+}
+
+/** Proposal recalculated with every change; stable dates can be fixed one by one. */
+function LiveLineup({ view, call, d }) {
+  const live = view.live;
+  const byId = Object.fromEntries(view.sessions.map((s) => [s.id, s]));
+  const dates = live.dates.filter((x) => byId[x.sessionId]);
+  const fix = (x, force) => {
+    const s = byId[x.sessionId];
+    const msg = force
+      ? t('live.fixAnywayConfirm', { reasons: x.reasons.map((r) => '• ' + reasonText(view, r)).join('\n') })
+      : t('live.fixConfirm', { date: sessionLabel(s) });
+    if (confirm(msg)) d.run(() => call('POST', `/sessions/${x.sessionId}/finalize`, force ? { force: true } : {}));
+  };
+  return html`
+    <${Section} title=${t('live.title')} id="live">
+      <p class="muted small">${t('live.hint')}</p>
+      <ul class="cards">
+        ${dates.map((x) => {
+          const s = byId[x.sessionId];
+          return html`<li key=${x.sessionId} class=${'card' + (x.stable ? ' stable' : '')}>
+            <div class="card-head">
+              <strong>${sessionLabel(s)}</strong>
+              <span class="seats">${x.dropped ? '–' : t('session.seats', { taken: x.seats.length, capacity: s.capacity })}</span>
+            </div>
+            ${x.stable
+              ? html`<p class="ok small">✓ ${t(x.stable === 'full' ? 'live.readyFull' : 'live.readyUncontested')}</p>`
+              : html`<div class="small"><strong>${x.dropped ? t('live.dropped') : t('live.notYet')}</strong>
+                  <ul class="reasons">${x.reasons.map((r, i) => html`<li key=${i}>${reasonText(view, r)}</li>`)}</ul></div>`}
+            <div class="small">
+              ${x.seats.map((g) => html`<${Chip} key=${g}>${nameOf(view, g)}<//>`)}
+              ${x.waitlist.length > 0 && html`<div><span class="label">${t('session.waitlist')}</span> ${x.waitlist.map((g, i) => html`<${Chip} key=${g} kind="soft">${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
+            </div>
+            ${!x.dropped &&
+            html`<p>${x.stable
+              ? html`<button class="small" disabled=${d.busy} onClick=${() => fix(x, false)}>${t('live.fix')}</button>`
+              : x.seats.length > 0 && html`<button class="secondary small" disabled=${d.busy} onClick=${() => fix(x, true)}>${t('live.fixAnyway')}</button>`}</p>`}
+          </li>`;
+        })}
+      </ul>
     <//>
   `;
 }

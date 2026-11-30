@@ -46,6 +46,26 @@ with one session and no cap.
 5. Organizer reviews (move people, re-run with new seed, restore session),
    then publishes.
 
+## Fixing single dates early (live line-up)
+- During the preference round a proposal is recalculated with every change
+  and shown to organizers with a verdict per date:
+  - stable (full): full, same people under every draw (8 draws), and
+    nobody seated there could still get a higher-ranked undecided date
+    (one that is below the minimum so far, or that they get in some draw);
+  - stable (uncontested): at/above the minimum, not full, same conditions;
+  - otherwise the reasons: too few so far / depends on the draw /
+    "Eve would rather go on Fri 19 Feb, which isn't decided yet".
+- "Fix this date" makes its seats final (guests notified), people who
+  wanted it go on its waitlist; the other dates stay open. "Fix anyway"
+  for unstable dates (with the reasons as warning); "Re-open" undoes it.
+- Organizers get a push once per line-up when a date becomes stable.
+- Fixed dates count towards each guest's number of dates in the remaining
+  allocation; booking, waitlist offers and the bring list work on them
+  right away. At the deadline the remaining dates go through review and
+  publish as before; under review a single date can be published alone.
+- Guests: a fixed seat shows as "Your date"; sign-up and the simple pick
+  offer only open dates; fixed dates are listed with waitlist/booking.
+
 ## Open phase
 - Guests book free seats (≤ max), join waitlists, leave sessions.
 - Freed seat → **offer** to first waitlisted guest, must be confirmed:

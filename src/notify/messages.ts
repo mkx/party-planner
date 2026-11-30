@@ -15,6 +15,10 @@ const KINDS = [
   'offer_for_manual_guest',
   'organizer_message',
   'test',
+  'date_fixed',
+  'date_fixed_waitlist',
+  'date_reopened',
+  'date_stable',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 type Dict = Record<Kind, Text> & { lines: Record<string, string>; more: string; digestTitle: string; nowOpen: string };
@@ -32,6 +36,10 @@ const en: Dict = {
   allocation_ready: { title: '{series}: line-up ready for review', body: 'Check it and publish it.' },
   offer_for_manual_guest: { title: '{series}: seat offer for {name}', body: '{date} – answer for them by {until}.' },
   organizer_message: { title: '{series}: message from the organizers', body: '{text}' },
+  date_fixed: { title: '{series}: your date is fixed', body: '{date} – see you there!' },
+  date_fixed_waitlist: { title: '{series}: {date} is full', body: 'You’re on the waitlist and will be notified if a seat frees up. Your other dates are still open.' },
+  date_reopened: { title: '{series}: {date} is open again', body: 'The line-up for this date will be decided later.' },
+  date_stable: { title: '{series}: {date} is ready to be fixed', body: 'The line-up won’t change anymore – open it to fix this date.' },
   test: { title: 'Party Planner', body: 'Test notification – it works! 🎉' },
   digestTitle: '{series}: {n} updates',
   more: '… and {n} more',
@@ -61,6 +69,10 @@ const de: Dict = {
   allocation_ready: { title: '{series}: Einteilung bereit zur Prüfung', body: 'Prüfen und veröffentlichen.' },
   offer_for_manual_guest: { title: '{series}: Platzangebot für {name}', body: '{date} – bitte bis {until} für sie/ihn antworten.' },
   organizer_message: { title: '{series}: Nachricht der Organisation', body: '{text}' },
+  date_fixed: { title: '{series}: dein Termin steht fest', body: '{date} – bis dann!' },
+  date_fixed_waitlist: { title: '{series}: {date} ist voll', body: 'Du bist auf der Warteliste und wirst benachrichtigt, wenn ein Platz frei wird. Deine anderen Termine sind noch offen.' },
+  date_reopened: { title: '{series}: {date} ist wieder offen', body: 'Die Einteilung für diesen Termin wird später entschieden.' },
+  date_stable: { title: '{series}: {date} kann fixiert werden', body: 'Die Einteilung ändert sich nicht mehr – öffne sie, um den Termin festzulegen.' },
   test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeiten',
   more: '… und {n} weitere',
@@ -90,6 +102,10 @@ const gsw: Dict = {
   allocation_ready: { title: '{series}: Iiteilig parat zum Aaluege', body: 'Prüefe und veröffentliche.' },
   offer_for_manual_guest: { title: '{series}: Platzaagebot für {name}', body: '{date} – bitte bis {until} für si/ihn antworte.' },
   organizer_message: { title: '{series}: Nachricht vo de Organisation', body: '{text}' },
+  date_fixed: { title: '{series}: din Termin staht fescht', body: '{date} – bis dänn!' },
+  date_fixed_waitlist: { title: '{series}: {date} isch voll', body: 'Du bisch uf de Warteliste und überchunnsch e Nachricht, wänn en Platz frei wird. Dini andere Termin sind no offe.' },
+  date_reopened: { title: '{series}: {date} isch wieder offe', body: 'D Iiteilig für dä Termin wird spöter entschiede.' },
+  date_stable: { title: '{series}: {date} cha fixiert werde', body: 'D Iiteilig änderet sich nüme – mach si uf, zum de Termin feschtlege.' },
   test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeite',
   more: '… und {n} witeri',
@@ -119,6 +135,10 @@ const fr: Dict = {
   allocation_ready: { title: '{series} : répartition prête à vérifier', body: 'Vérifie-la et publie-la.' },
   offer_for_manual_guest: { title: '{series} : offre de place pour {name}', body: '{date} – réponds pour cette personne d’ici {until}.' },
   organizer_message: { title: '{series} : message de l’organisation', body: '{text}' },
+  date_fixed: { title: '{series} : ta date est fixée', body: '{date} – à bientôt !' },
+  date_fixed_waitlist: { title: '{series} : {date} est complet', body: 'Tu es sur la liste d’attente et seras averti·e si une place se libère. Tes autres dates restent ouvertes.' },
+  date_reopened: { title: '{series} : {date} est de nouveau ouvert', body: 'La répartition pour cette date sera décidée plus tard.' },
+  date_stable: { title: '{series} : {date} peut être fixé', body: 'La répartition ne changera plus – ouvre-la pour fixer cette date.' },
   test: { title: 'Party Planner', body: 'Notification de test – ça marche ! 🎉' },
   digestTitle: '{series} : {n} nouveautés',
   more: '… et {n} de plus',
@@ -148,6 +168,10 @@ const it: Dict = {
   allocation_ready: { title: '{series}: suddivisione pronta da controllare', body: 'Controllala e pubblicala.' },
   offer_for_manual_guest: { title: '{series}: offerta di posto per {name}', body: '{date} – rispondi per questa persona entro {until}.' },
   organizer_message: { title: '{series}: messaggio dall’organizzazione', body: '{text}' },
+  date_fixed: { title: '{series}: la tua data è fissata', body: '{date} – a presto!' },
+  date_fixed_waitlist: { title: '{series}: {date} è al completo', body: 'Sei in lista d’attesa e verrai avvisato/a se si libera un posto. Le tue altre date sono ancora aperte.' },
+  date_reopened: { title: '{series}: {date} è di nuovo aperta', body: 'La suddivisione per questa data sarà decisa più tardi.' },
+  date_stable: { title: '{series}: {date} può essere fissata', body: 'La suddivisione non cambierà più – aprila per fissare questa data.' },
   test: { title: 'Party Planner', body: 'Notifica di prova – funziona! 🎉' },
   digestTitle: '{series}: {n} novità',
   more: '… e altre {n}',
@@ -186,6 +210,13 @@ export function fmtDate(iso: string, lang: Lang): string {
 }
 
 /** Kinds sent right away to organizers; everything else is bundled into a digest. */
-export const URGENT_ORGANIZER = new Set(['allocation_ready', 'offer_for_manual_guest']);
+export const URGENT_ORGANIZER = new Set(['allocation_ready', 'offer_for_manual_guest', 'date_stable']);
 /** Organizer kinds that are the organizer's own action and need no push. */
-export const SILENT_ORGANIZER = new Set(['lineup_published_manual', 'seat_assigned_manual', 'session_cancelled_manual']);
+export const SILENT_ORGANIZER = new Set([
+  'lineup_published_manual',
+  'seat_assigned_manual',
+  'session_cancelled_manual',
+  'date_fixed_manual',
+  'date_fixed_waitlist_manual',
+  'date_reopened_manual',
+]);

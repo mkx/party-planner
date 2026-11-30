@@ -150,7 +150,11 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.post('/api/join/:seriesId/info', { schema: { body: obj({ secret: str(64) }, ['secret']) } }, async (req) => {
     const s = svc.checkJoin(params(req).seriesId!, body(req).secret);
     const v = svc.view(s.id);
-    return { series: v.series, sessions: v.sessions.map(({ id, startsAt, endsAt, capacity, status }) => ({ id, startsAt, endsAt, capacity, status })), guestCount: v.guests.length };
+    return {
+      series: v.series,
+      sessions: v.sessions.map(({ id, startsAt, endsAt, capacity, status, final }) => ({ id, startsAt, endsAt, capacity, status, final })),
+      guestCount: v.guests.length,
+    };
   });
 
   app.post(
@@ -252,6 +256,8 @@ function manageRoutes(
     bring: svc.bring.view(seriesOf(req)),
     joinSecret: svc.joinSecret(seriesOf(req)),
     pushDevices: notifier?.guestDeviceCounts(seriesOf(req)) ?? {},
+    // Live proposal with stability per date while the preference round runs.
+    live: svc.series(seriesOf(req)).status === 'preferences' ? svc.liveLineup(seriesOf(req)) : null,
     pushEnabled: !!notifier,
   }));
 
@@ -331,6 +337,16 @@ function manageRoutes(
 
   m.post('/sessions/:sid/cancel', async (req) => {
     svc.cancelSession(sessionIn(req));
+    return { ok: true };
+  });
+
+  // Fix the line-up of a single date (force: even if not stable) / undo it.
+  m.post('/sessions/:sid/finalize', { schema: { body: obj({ force: { type: 'boolean' } }) } }, async (req) => {
+    svc.finalize(sessionIn(req), { force: !!body(req).force });
+    return { ok: true };
+  });
+  m.post('/sessions/:sid/reopen', async (req) => {
+    svc.reopen(sessionIn(req));
     return { ok: true };
   });
 

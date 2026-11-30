@@ -36,7 +36,9 @@ export function Join({ seriesId, secret, onLang }) {
   if (!info.data) return html`<${Layout} onLang=${onLang}><${Loading} /><//>`;
   const { series, sessions, guestCount } = info.data;
   const planned = sessions.filter((s) => s.status === 'planned');
-  const pickDate = series.status === 'preferences' && planned.length > 0;
+  // Dates fixed early are full or booked directly later; only open dates can be picked here.
+  const pickable = planned.filter((s) => !s.final);
+  const pickDate = series.status === 'preferences' && pickable.length > 0;
 
   return html`
     <${Layout} title=${series.title} onLang=${onLang}>
@@ -59,7 +61,7 @@ export function Join({ seriesId, secret, onLang }) {
         <p class="muted small">${t('join.nameHint')}</p>
         ${pickDate &&
         html`<h2 class="simple-title">${t('simple.pickTitle')}</h2>
-          <${DateChoice} sessions=${planned} selected=${date} onSelect=${setDate} />
+          <${DateChoice} sessions=${pickable} selected=${date} onSelect=${setDate} />
           <p class="muted small">${t('join.moreLater')}</p>`}
         <${ErrorBox} error=${error} />
         <button type="submit" disabled=${busy || !name.trim() || (pickDate && !date)}>${t('join.submit')}</button>

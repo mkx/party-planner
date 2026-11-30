@@ -1,5 +1,5 @@
 import { type DB, tx } from '../db/db.ts';
-import { allocate, type AllocationResult } from './allocation.ts';
+import { allocate, type AllocationInput, type AllocationResult } from './allocation.ts';
 import { offerExpiry } from './offers.ts';
 import { hashSecret, newId, newSecret, safeEqual } from './secrets.ts';
 
@@ -323,39 +323,67 @@ export class SeriesService {
 
   // ───────────────────────── allocation & review ─────────────────────────
 
+  /**
+   * Allocation input for a series. Fixed dates take part as already decided: their current seats
+   * (confirmed or offered) are reservations and they have no room left, so they count towards each
+   * guest's number of dates but receive nobody new.
+   */
+  private allocationInput(seriesId: string, seed: number): AllocationInput {
+    const s = this.series(seriesId);
+    const sessions = this.all(
+      "SELECT * FROM session WHERE series_id = ? AND status IN ('planned', 'dropped') ORDER BY starts_at",
+      seriesId,
+    ).filter((x) => x.status === 'planned' || !x.final_at);
+    const guests = this.all('SELECT * FROM guest WHERE series_id = ? ORDER BY created_at', seriesId);
+    const rankings = this.all(
+      'SELECT r.* FROM ranking r JOIN guest g ON g.id = r.guest_id WHERE g.series_id = ? ORDER BY r.guest_id, r.pos',
+      seriesId,
+    );
+    const wishes = this.all('SELECT w.* FROM wish w JOIN guest g ON g.id = w.guest_id WHERE g.series_id = ?', seriesId);
+    const reservations = this.all(
+      'SELECT r.* FROM reservation r JOIN session x ON x.id = r.session_id WHERE x.series_id = ? AND x.final_at IS NULL',
+      seriesId,
+    );
+    const finalSeats = this.all(
+      "SELECT st.guest_id, st.session_id FROM seat st JOIN session x ON x.id = st.session_id WHERE x.series_id = ? AND x.final_at IS NOT NULL AND st.state IN ('confirmed','offered')",
+      seriesId,
+    );
+    const isFinal = (x: Row) => !!x.final_at;
+    return {
+      sessions: sessions.map((x) => ({
+        id: x.id,
+        capacity: isFinal(x) ? finalSeats.filter((f) => f.session_id === x.id).length : this.capacity(x, s),
+        start: x.starts_at,
+      })),
+      guests: guests.map((g) => ({
+        id: g.id,
+        desired: g.desired,
+        aboveDivider: g.above_divider,
+        ranking: rankings.filter((r) => r.guest_id === g.id).map((r) => r.session_id),
+        wishes: wishes.filter((w) => w.guest_id === g.id).map((w) => w.other_guest_id),
+      })),
+      reservations: [
+        ...reservations.map((r) => ({ guestId: r.guest_id as string, sessionId: r.session_id as string })),
+        ...finalSeats.map((f) => ({ guestId: f.guest_id as string, sessionId: f.session_id as string })),
+      ],
+      maxPerGuest: s.max_per_guest,
+      minToRun: s.min_to_run,
+      keepSessions: sessions.filter((x) => x.keep || isFinal(x)).map((x) => x.id),
+      seed,
+    };
+  }
+
+  private finalIds(seriesId: string): Set<string> {
+    return new Set(this.all('SELECT id FROM session WHERE series_id = ? AND final_at IS NOT NULL', seriesId).map((r) => r.id as string));
+  }
+
   runAllocation(seriesId: string, seed = Math.floor(Math.random() * 2 ** 31)): AllocationResult {
     return tx(this.db, () => {
       const s = this.series(seriesId);
       if (s.status !== 'preferences' && s.status !== 'review') throw new DomainError('closed');
       // Dropped sessions come back into play on every run; the algorithm decides again.
       this.run("UPDATE session SET status = 'planned' WHERE series_id = ? AND status = 'dropped'", seriesId);
-      const sessions = this.all("SELECT * FROM session WHERE series_id = ? AND status = 'planned' ORDER BY starts_at", seriesId);
-      const guests = this.all('SELECT * FROM guest WHERE series_id = ? ORDER BY created_at', seriesId);
-      const rankings = this.all(
-        'SELECT r.* FROM ranking r JOIN guest g ON g.id = r.guest_id WHERE g.series_id = ? ORDER BY r.guest_id, r.pos',
-        seriesId,
-      );
-      const wishes = this.all('SELECT w.* FROM wish w JOIN guest g ON g.id = w.guest_id WHERE g.series_id = ?', seriesId);
-      const reservations = this.all(
-        "SELECT r.* FROM reservation r JOIN session x ON x.id = r.session_id WHERE x.series_id = ? AND x.status = 'planned'",
-        seriesId,
-      );
-
-      const result = allocate({
-        sessions: sessions.map((x) => ({ id: x.id, capacity: this.capacity(x, s), start: x.starts_at })),
-        guests: guests.map((g) => ({
-          id: g.id,
-          desired: g.desired,
-          aboveDivider: g.above_divider,
-          ranking: rankings.filter((r) => r.guest_id === g.id).map((r) => r.session_id),
-          wishes: wishes.filter((w) => w.guest_id === g.id).map((w) => w.other_guest_id),
-        })),
-        reservations: reservations.map((r) => ({ guestId: r.guest_id, sessionId: r.session_id })),
-        maxPerGuest: s.max_per_guest,
-        minToRun: s.min_to_run,
-        keepSessions: sessions.filter((x) => x.keep).map((x) => x.id),
-        seed,
-      });
+      const result = allocate(this.allocationInput(seriesId, seed));
 
       this.run(
         'INSERT OR REPLACE INTO proposal (series_id, seed, result_json, created_at) VALUES (?, ?, ?, ?)',
@@ -370,6 +398,137 @@ export class SeriesService {
       }
       return result;
     });
+  }
+
+  // ───────────────────────── live line-up & fixing single dates ─────────────────────────
+
+  /** Stable seed per series, so the live proposal does not jump around between page loads. */
+  private baseSeed(seriesId: string): number {
+    let h = 2166136261;
+    for (const c of seriesId) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+    return h;
+  }
+
+  /**
+   * Live proposal for the dates that are not fixed yet, recomputed from the current preferences,
+   * with a stability verdict per date:
+   *  - 'full': full, the same people under every draw, and nobody seated there could still get
+   *    a date they ranked higher that is not decided yet;
+   *  - 'uncontested': not full but at/above the minimum, everyone interested has a seat,
+   *    and the same conditions about draws and higher-ranked open dates hold.
+   */
+  liveLineup(seriesId: string, draws = 8) {
+    const base = this.baseSeed(seriesId);
+    const finals = this.finalIds(seriesId);
+    const runs = Array.from({ length: draws }, (_, i) => allocate(this.allocationInput(seriesId, (base + i) >>> 0)));
+    const r0 = runs[0]!;
+    const input = this.allocationInput(seriesId, base);
+    const cap = new Map(input.sessions.map((x) => [x.id, x.capacity]));
+    const guestById = new Map(input.guests.map((g) => [g.id, g]));
+    const reserved = new Set(input.reservations!.map((r) => `${r.guestId}:${r.sessionId}`));
+    const minToRun = input.minToRun;
+    const same = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((x) => b.includes(x));
+
+    const dates = input.sessions
+      .filter((x) => !finals.has(x.id))
+      .map((x) => {
+        const seats = r0.seats[x.id] ?? [];
+        const dropped = r0.dropped.includes(x.id);
+        const reasons: Record<string, unknown>[] = [];
+        const full = !dropped && seats.length >= cap.get(x.id)!;
+        // Too few people so far: how many ranked this date at all?
+        const interested = input.guests.filter((g) => g.ranking.includes(x.id)).length;
+        if (dropped || (!full && seats.length < minToRun)) reasons.push({ type: 'belowMin', interested, min: minToRun });
+        // Same people under every draw?
+        if (!dropped && runs.some((r) => r.dropped.includes(x.id) || !same(r.seats[x.id], seats))) reasons.push({ type: 'draw' });
+        // Would anyone seated here still get a higher-ranked date that is not decided yet?
+        for (const gid of seats) {
+          if (reserved.has(`${gid}:${x.id}`)) continue; // placed there by an organizer
+          const g = guestById.get(gid)!;
+          const pos = g.ranking.indexOf(x.id);
+          for (const y of g.ranking.slice(0, Math.max(pos, 0))) {
+            if (finals.has(y) || (r0.seats[y] ?? []).includes(gid)) continue;
+            const mightGet = r0.dropped.includes(y) || runs.some((r) => (r.seats[y] ?? []).includes(gid));
+            if (mightGet) reasons.push({ type: 'prefers', guestId: gid, sessionId: y });
+          }
+        }
+        const stable = reasons.length === 0 && !dropped ? (full ? 'full' : 'uncontested') : null;
+        return { sessionId: x.id, seats, waitlist: r0.waitlists[x.id] ?? [], dropped, stable, reasons };
+      });
+    return { seed: base, dates, unmet: r0.unmet };
+  }
+
+  /**
+   * Fix the line-up of one date: seats become final, guests who wanted it and got no seat go on its
+   * waitlist. Uses the live proposal (preference round) or the proposal under review.
+   * Without `force` only stable dates can be fixed.
+   */
+  finalize(sessionId: string, opts: { force?: boolean } = {}): void {
+    tx(this.db, () => {
+      const x = this.session(sessionId);
+      const s = this.series(x.series_id);
+      if (x.final_at) throw new DomainError('invalid', 'date already fixed');
+      if (x.status !== 'planned' && x.status !== 'dropped') throw new DomainError('closed');
+      if (s.status !== 'preferences' && s.status !== 'review') throw new DomainError('closed', 'line-up already published');
+      let seats: string[];
+      let waitlist: string[];
+      if (s.status === 'review') {
+        const { result } = this.proposal(s.id);
+        seats = result.seats[sessionId] ?? [];
+        waitlist = result.waitlists[sessionId] ?? [];
+      } else {
+        const d = this.liveLineup(s.id).dates.find((d) => d.sessionId === sessionId);
+        if (!d) throw new DomainError('not_found', 'session not found');
+        if (!d.stable && !opts.force) throw new DomainError('invalid', 'date is not stable');
+        seats = d.seats;
+        waitlist = d.waitlist;
+      }
+      const now = this.now();
+      this.run("UPDATE session SET status = 'planned', final_at = ? WHERE id = ?", now, sessionId);
+      this.run('DELETE FROM seat WHERE session_id = ?', sessionId);
+      this.run('DELETE FROM reservation WHERE session_id = ?', sessionId); // now real seats
+      for (const g of seats) {
+        this.run("INSERT INTO seat (guest_id, session_id, state, updated_at) VALUES (?, ?, 'confirmed', ?)", g, sessionId, now);
+        this.notifyGuest(s.id, g, 'date_fixed', { sessionId });
+      }
+      waitlist.forEach((g, i) => {
+        this.run("INSERT INTO seat (guest_id, session_id, state, wait_pos, updated_at) VALUES (?, ?, 'waitlist', ?, ?)", g, sessionId, i + 1, now);
+        this.notifyGuest(s.id, g, 'date_fixed_waitlist', { sessionId });
+      });
+      // Under review: recompute the proposal for the remaining dates with the same draw.
+      if (s.status === 'review') this.runAllocation(s.id, this.proposal(s.id).seed);
+    });
+  }
+
+  /** Undo fixing a date: its seats go back into the proposal; seated guests are told. */
+  reopen(sessionId: string): void {
+    tx(this.db, () => {
+      const x = this.session(sessionId);
+      const s = this.series(x.series_id);
+      if (!x.final_at) throw new DomainError('invalid', 'date is not fixed');
+      if (s.status !== 'preferences' && s.status !== 'review') throw new DomainError('closed', 'line-up already published');
+      const seated = this.all("SELECT guest_id FROM seat WHERE session_id = ? AND state != 'waitlist'", sessionId);
+      this.run('DELETE FROM seat WHERE session_id = ?', sessionId);
+      this.run('DELETE FROM bring_claim WHERE item_id IN (SELECT id FROM bring_item WHERE session_id = ?)', sessionId);
+      this.run('UPDATE session SET final_at = NULL WHERE id = ?', sessionId);
+      for (const g of seated) this.notifyGuest(s.id, g.guest_id, 'date_reopened', { sessionId });
+      if (s.status === 'review') this.runAllocation(s.id, this.proposal(s.id).seed);
+    });
+  }
+
+  /** Scheduler: tell organizers (once per line-up) when a date became stable. Returns how many. */
+  stableSuggestions(): number {
+    let n = 0;
+    for (const s of this.all("SELECT id FROM series WHERE status = 'preferences'")) {
+      for (const d of this.liveLineup(s.id).dates) {
+        if (!d.stable) continue;
+        const key = `stable:${d.sessionId}:${[...d.seats].sort().join(',')}`;
+        if (this.run('INSERT OR IGNORE INTO reminder_sent (key, created_at) VALUES (?, ?)', key, this.now()).changes === 0) continue;
+        this.notifyOrganizers(s.id, 'date_stable', { sessionId: d.sessionId, kind: d.stable });
+        n++;
+      }
+    }
+    return n;
   }
 
   proposal(seriesId: string): { seed: number; result: AllocationResult } {
@@ -404,12 +563,15 @@ export class SeriesService {
       if (s.status !== 'review') throw new DomainError('closed');
       const { result } = this.proposal(seriesId);
       const now = this.now();
-      for (const id of result.dropped) this.run("UPDATE session SET status = 'dropped' WHERE id = ?", id);
-      this.run('DELETE FROM seat WHERE session_id IN (SELECT id FROM session WHERE series_id = ?)', seriesId);
+      const finals = this.finalIds(seriesId); // fixed dates keep their seats and waitlists
+      for (const id of result.dropped) if (!finals.has(id)) this.run("UPDATE session SET status = 'dropped' WHERE id = ?", id);
+      this.run('DELETE FROM seat WHERE session_id IN (SELECT id FROM session WHERE series_id = ? AND final_at IS NULL)', seriesId);
       for (const [sid, list] of Object.entries(result.seats))
+        if (!finals.has(sid))
         for (const gid of list)
           this.run("INSERT INTO seat (guest_id, session_id, state, updated_at) VALUES (?, ?, 'confirmed', ?)", gid, sid, now);
       for (const [sid, list] of Object.entries(result.waitlists))
+        if (!finals.has(sid))
         list.forEach((gid, i) =>
           this.run(
             "INSERT INTO seat (guest_id, session_id, state, wait_pos, updated_at) VALUES (?, ?, 'waitlist', ?, ?)",
@@ -450,8 +612,8 @@ export class SeriesService {
     return tx(this.db, () => {
       const g = this.guest(guestId);
       const s = this.series(g.series_id);
-      if (s.status !== 'open') throw new DomainError('closed', 'booking not open');
       const x = this.openSession(sessionId, s.id);
+      if (s.status !== 'open' && !x.final_at) throw new DomainError('closed', 'booking not open');
       if (this.one('SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId))
         throw new DomainError('invalid', 'already booked or waitlisted');
       const now = this.now();
@@ -564,7 +726,7 @@ export class SeriesService {
     const x = this.session(sessionId);
     if (x.status !== 'planned' || new Date(x.starts_at) <= this.clock()) return;
     const s = this.series(x.series_id);
-    if (s.status !== 'open') return;
+    if (s.status !== 'open' && !x.final_at) return;
     let free = this.freeSeats(x);
     if (free <= 0) return;
     const waiting = this.all(
@@ -729,6 +891,7 @@ export class SeriesService {
           endsAt: x.ends_at,
           capacity: this.capacity(x, s),
           status: x.status,
+          final: !!x.final_at,
           keep: !!x.keep,
           wantCount: r.filter((k) => k.pos < aboveOf.get(k.guest_id)!).length,
           ifNeededCount: r.filter((k) => k.pos >= aboveOf.get(k.guest_id)!).length,

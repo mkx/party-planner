@@ -41,6 +41,7 @@ export function startScheduler(opts: {
       if (allocated.length) log.info(`line-up proposals created for ${allocated.join(', ')}`);
       svc.expireOffers();
       notifier.queueReminders();
+      svc.stableSuggestions(); // "date X can be fixed" (once per line-up)
       const hk = svc.housekeeping(opts.retentionDays ?? 90);
       if (hk.deleted) log.info(`deleted ${hk.deleted} old series`);
       await notifier.flush();

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS session (
   capacity    INTEGER CHECK (capacity IS NULL OR capacity > 0), -- NULL = series default
   status      TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'dropped', 'cancelled')),
   keep        INTEGER NOT NULL DEFAULT 0, -- organizer: never drop for minimum
+  final_at    TEXT,                       -- line-up of this date fixed (NULL = still open)
   created_at  TEXT NOT NULL
 );
 
