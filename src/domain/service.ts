@@ -3,13 +3,9 @@ import { allocate, type AllocationResult } from './allocation.ts';
 import { offerExpiry } from './offers.ts';
 import { hashSecret, newId, newSecret, safeEqual } from './secrets.ts';
 
-export class DomainError extends Error {
-  code: string;
-  constructor(code: string, message = code) {
-    super(message);
-    this.code = code;
-  }
-}
+import { DomainError } from './errors.ts';
+import { BringService, copyTemplateInto, dropClaims } from './bring.ts';
+export { DomainError };
 
 type Row = Record<string, any>;
 
@@ -34,9 +30,12 @@ export interface Preferences {
 export class SeriesService {
   private db: DB;
   private clock: () => Date;
+  /** Who brings what (same database and clock). */
+  readonly bring: BringService;
   constructor(db: DB, clock: () => Date = () => new Date()) {
     this.db = db;
     this.clock = clock;
+    this.bring = new BringService(db, clock);
   }
 
   private now = () => this.clock().toISOString();
@@ -185,6 +184,7 @@ export class SeriesService {
       s.capacity ?? null,
       this.now(),
     );
+    copyTemplateInto(this.db, seriesId, id, this.now());
     return id;
   }
 
@@ -481,6 +481,7 @@ export class SeriesService {
       const seat = this.one('SELECT * FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
       if (!seat) return;
       this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
+      dropClaims(this.db, guestId, sessionId);
       if (seat.state !== 'waitlist') {
         const x = this.session(sessionId);
         this.notifyOrganizers(x.series_id, 'seat_left', { guestId, sessionId });

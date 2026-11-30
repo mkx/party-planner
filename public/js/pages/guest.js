@@ -257,6 +257,7 @@ function SessionCard({ s, view, call, d }) {
           ${seat?.state === 'offered' && html`<span class="ok">${t('seat.offered')}</span>`}
         </div>
         ${!seat && atMax && html`<p class="muted small">${t('session.atMax')}</p>`}
+        <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${seat?.state === 'confirmed'} />
       `}
     </li>
   `;
@@ -340,7 +341,7 @@ function SimpleBooking({ view, call, d, onMore }) {
       <div class="simple">
         <h2 class="simple-title">${t('simple.yourDate')}</h2>
         ${mine.map(
-          (s) => html`<div class="date-card on static" key=${s.id}>
+          (s) => html`<div key=${s.id}><div class="date-card on static">
             <span class="date-card-check">✓</span>
             <span class="date-card-label">${sessionLabel(s)}</span>
             <span class="row">
@@ -348,7 +349,8 @@ function SimpleBooking({ view, call, d, onMore }) {
               <button class="link small" disabled=${d.busy}
                 onClick=${() => confirm(t('session.leaveConfirm')) && d.run(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leave')}</button>
             </span>
-          </div>`,
+          </div>
+          <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
         )}
         <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
       </div>
@@ -366,4 +368,67 @@ function SimpleBooking({ view, call, d, onMore }) {
       <p><button class="secondary small" onClick=${onMore}>${free.length ? t('simple.more') : t('simple.toWaitlist')}</button></p>
     </div>
   `;
+}
+
+// ───────────────────────── who brings what ─────────────────────────
+
+/** Bring list of one date. `interactive`: the guest is coming and can claim/add. */
+function BringList({ view, sessionId, call, d, interactive }) {
+  const items = view.bring?.sessions?.[sessionId] ?? [];
+  const [name, setName] = useState('');
+  const me = view.me.id;
+  if (!items.length && !interactive) return null;
+  const covered = items.filter((i) => i.claims.length).length;
+  const act = (fn) => d.run(fn);
+  const add = async (e) => {
+    e.preventDefault();
+    await act(() => call('POST', `/sessions/${sessionId}/items`, { name: name.trim() }));
+    setName('');
+  };
+  return html`
+    <div class="bring">
+      <div class="row space">
+        <strong>🧺 ${t('bring.title')}</strong>
+        ${items.length > 0 && html`<span class="muted small">${t('bring.covered', { n: covered, total: items.length })}</span>`}
+      </div>
+      ${interactive && items.length > 0 && html`<p class="muted small">${t('bring.hintGuest')}</p>`}
+      ${!items.length && html`<p class="muted small">${t('bring.empty')}</p>`}
+      <ul class="plain bring-list">
+        ${items.map((i) => {
+          const mine = i.claims.find((c) => c.guestId === me);
+          const others = i.claims.filter((c) => c.guestId !== me);
+          return html`<li key=${i.id} class=${'bring-item' + (i.claims.length ? '' : ' open')}>
+            <div class="bring-head">
+              <span><strong>${i.name}</strong>${i.note && html` <span class="muted small">· ${i.note}</span>`}</span>
+              ${interactive &&
+              (mine
+                ? html`<span class="row">
+                    <span class="ok small">✓ ${t('bring.you')}</span>
+                    <button class="link small" disabled=${d.busy} onClick=${() => act(() => call('DELETE', `/items/${i.id}/claim`))}>${t('bring.unclaim')}</button>
+                    ${i.addedBy === me && !others.length &&
+                    html`<button class="chip-x" aria-label=${t('common.remove')} onClick=${() => confirm(t('bring.removeConfirm', { name: i.name })) && act(() => call('DELETE', `/items/${i.id}`))}>×</button>`}
+                  </span>`
+                : html`<button class="small" disabled=${d.busy} onClick=${() => act(() => call('PUT', `/items/${i.id}/claim`, {}))}>${t('bring.claim')}</button>`)}
+            </div>
+            ${others.length > 0 &&
+            html`<div class="small">${others.map((c) => html`<${Chip} key=${c.guestId}>${nameOf(view, c.guestId)}${c.note ? ' · ' + c.note : ''}<//>`)}</div>`}
+            ${mine && html`<${ClaimNote} item=${i} note=${mine.note} call=${call} d=${d} />`}
+          </li>`;
+        })}
+      </ul>
+      ${interactive &&
+      html`<form class="row bring-add" onSubmit=${add}>
+        <input maxlength="60" placeholder=${t('bring.addPlaceholder')} value=${name} onInput=${(e) => setName(e.target.value)} />
+        <button type="submit" class="small secondary" disabled=${d.busy || !name.trim()}>${t('bring.add')}</button>
+      </form>`}
+    </div>
+  `;
+}
+
+/** Optional detail for my claim ("tiramisu"), saved when leaving the field. */
+function ClaimNote({ item, note, call, d }) {
+  const [v, setV] = useState(note);
+  const save = () => v.trim() !== note && d.run(() => call('PUT', `/items/${item.id}/claim`, { note: v.trim() }));
+  return html`<input class="bring-note" maxlength="80" placeholder=${t('bring.notePlaceholder')} value=${v}
+    onInput=${(e) => setV(e.target.value)} onBlur=${save} onKeyDown=${(e) => e.key === 'Enter' && e.target.blur()} />`;
 }

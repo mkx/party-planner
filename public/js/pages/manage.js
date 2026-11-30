@@ -65,6 +65,7 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
 
       ${(series.status === 'review') && html`<${Review} ...${ctx} />`}
       ${series.status === 'open' && html`<${OpenPhase} ...${ctx} />`}
+      <${BringSection} ...${ctx} />
       <${MessagesSection} ...${ctx} preset=${msgPreset} />
       <${Sessions} ...${ctx} />
       <${Guests} ...${ctx} onMessage=${messageGuest} />
@@ -236,6 +237,10 @@ function OpenPhase({ view, call, d }) {
               ${s.offered.length > 0 && html`<div><span class="label">${t('session.offeredTo')}</span> ${s.offered.map((o) => html`<${Chip} key=${o.guestId} kind="soft" title=${fmtDateTime(o.expires)}>${nameOf(view, o.guestId)} · ${fmtRelative(o.expires)}<//>`)}</div>`}
               ${s.waitlist.length > 0 && html`<div><span class="label">${t('session.waitlist')}</span> ${s.waitlist.map((g, i) => html`<${Chip} key=${g} kind="soft" onRemove=${() => act(() => call('DELETE', `/guests/${g}/sessions/${s.id}`))}>${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
             </div>
+            ${(() => {
+              const items = view.bring?.sessions?.[s.id] ?? [];
+              return items.length > 0 && html`<p class="small muted">🧺 ${t('bring.lineupStatus', { n: items.filter((i) => i.claims.length).length, total: items.length })}</p>`;
+            })()}
             ${addable.length > 0 &&
             html`<select class="small" value="" aria-label=${t('open.assign')} onChange=${(e) => {
               const g = e.target.value;
@@ -566,6 +571,85 @@ function MessagesSection({ view, call, d, preset }) {
           </li>`,
         )}
       </ul>
+    <//>
+  `;
+}
+
+// ───────────────────────── who brings what ─────────────────────────
+
+function ItemForm({ onAdd, busy, placeholder }) {
+  const [name, setName] = useState('');
+  const [note, setNote] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    await onAdd(name.trim(), note.trim());
+    setName('');
+    setNote('');
+  };
+  return html`<form class="bring-add-org" onSubmit=${submit}>
+    <input maxlength="60" placeholder=${placeholder ?? t('bring.itemName')} value=${name} onInput=${(e) => setName(e.target.value)} />
+    <input maxlength="120" placeholder=${t('bring.itemNote')} value=${note} onInput=${(e) => setNote(e.target.value)} />
+    <button type="submit" class="small" disabled=${busy || !name.trim()}>${t('bring.add')}</button>
+  </form>`;
+}
+
+function BringSection({ view, call, d }) {
+  const bring = view.bring ?? { template: [], sessions: {} };
+  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const act = (fn) => d.run(fn);
+  return html`
+    <${Section} title=${t('bring.title')} open=${false} id="bring">
+      <h3>${t('bring.template')}</h3>
+      <p class="muted small">${t('bring.templateHint')}</p>
+      <ul class="plain">
+        ${bring.template.map(
+          (i) => html`<li key=${i.id} class="row space">
+            <span>${i.name}${i.note && html` <span class="muted small">· ${i.note}</span>`}</span>
+            <button class="chip-x" aria-label=${t('common.remove')} onClick=${() => confirm(t('bring.removeTemplateConfirm', { name: i.name })) && act(() => call('DELETE', `/bring/template/${i.id}`))}>×</button>
+          </li>`,
+        )}
+      </ul>
+      <${ItemForm} busy=${d.busy} onAdd=${(name, note) => act(() => call('POST', '/bring/template', { name, note }))} />
+
+      <h3>${t('bring.perDate')}</h3>
+      <ul class="cards">
+        ${planned.map((s) => {
+          const items = bring.sessions[s.id] ?? [];
+          const coming = s.confirmed;
+          return html`<li class="card" key=${s.id}>
+            <div class="card-head">
+              <strong>${sessionLabel(s)}</strong>
+              ${items.length > 0 && html`<span class="small muted">${t('bring.covered', { n: items.filter((i) => i.claims.length).length, total: items.length })}</span>`}
+            </div>
+            <ul class="plain">
+              ${items.map((i) => {
+                const free = coming.filter((g) => !i.claims.some((c) => c.guestId === g));
+                return html`<li key=${i.id} class=${'bring-item' + (i.claims.length ? '' : ' open')}>
+                  <div class="bring-head">
+                    <span><strong>${i.name}</strong>${i.note && html` <span class="muted small">· ${i.note}</span>`}
+                      ${!i.claims.length && html` <span class="badge badge-preferences">${t('bring.open')}</span>`}</span>
+                    <button class="chip-x" aria-label=${t('common.remove')} onClick=${() => confirm(t('bring.removeConfirm', { name: i.name })) && act(() => call('DELETE', `/items/${i.id}`))}>×</button>
+                  </div>
+                  <div class="small">
+                    ${i.claims.map((c) => html`<${Chip} key=${c.guestId} onRemove=${() => act(() => call('DELETE', `/items/${i.id}/claims/${c.guestId}`))}>${nameOf(view, c.guestId)}${c.note ? ' · ' + c.note : ''}<//>`)}
+                    ${free.length > 0 &&
+                    html`<select class="small" value="" aria-label=${t('bring.claimFor')} onChange=${(e) => {
+                      const g = e.target.value;
+                      e.target.value = '';
+                      if (g) act(() => call('PUT', `/items/${i.id}/claims/${g}`, {}));
+                    }}>
+                      <option value="">${t('bring.claimFor')}</option>
+                      ${free.map((g) => html`<option value=${g}>${nameOf(view, g)}</option>`)}
+                    </select>`}
+                  </div>
+                </li>`;
+              })}
+            </ul>
+            <${ItemForm} busy=${d.busy} placeholder=${t('bring.addForDate')} onAdd=${(name, note) => act(() => call('POST', `/sessions/${s.id}/items`, { name, note }))} />
+          </li>`;
+        })}
+      </ul>
+      ${view.series.status !== 'open' && html`<p class="muted small">${t('bring.beforeOpen')}</p>`}
     <//>
   `;
 }

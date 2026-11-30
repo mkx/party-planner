@@ -69,6 +69,18 @@ with one session and no cap.
 - Guest list marks guests with notifications on (🔔).
 - “Send test notification” for every role once notifications are on.
 
+## Phase 2: who brings what
+- Organizers keep a template list per event (dessert, wine …); every date
+  gets its own copy, also dates added later. New template items reach all
+  upcoming dates; removing one keeps copies someone already claimed.
+- Per date, organizers add/remove items and put guests down for items
+  (e.g. for manually added guests). Line-up shows "n of m covered".
+- Guests with a confirmed seat claim items with one tap ("I'll bring it"),
+  several people per item, with an optional note ("tiramisu"), and add
+  their own items. Giving up a seat releases their claims for that date.
+- Shown under "Your date" in the simple view and in each date in the full
+  view. Day-before reminder: "… – you're bringing: Dessert, Wine".
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.
@@ -92,7 +104,7 @@ All data deleted 90 days after the series' last session.
   now: all settings have defaults, series has a `mode` field, domain logic
   separate from UI. (Guests always start in the simple view; no per-series
   setting for that — decided.)
-- Phase 2: planning the event itself (who brings what, tasks, costs).
+- Phase 2, further ideas: tasks (who sets up / cleans), costs.
 
 ## Build order
 1. Data model + allocation logic with tests  ✓

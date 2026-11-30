@@ -144,3 +144,31 @@ CREATE TABLE IF NOT EXISTS message_recipient (
   PRIMARY KEY (message_id, guest_id)
 );
 CREATE INDEX IF NOT EXISTS message_recipient_guest ON message_recipient(guest_id);
+
+-- Who brings what. Template per series, copied into each session's own list.
+CREATE TABLE IF NOT EXISTS bring_template (
+  id         TEXT PRIMARY KEY,
+  series_id  TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  note       TEXT NOT NULL DEFAULT '',
+  pos        INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bring_item (
+  id          TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+  template_id TEXT REFERENCES bring_template(id) ON DELETE SET NULL,
+  name        TEXT NOT NULL,
+  note        TEXT NOT NULL DEFAULT '',
+  pos         INTEGER NOT NULL,
+  added_by    TEXT REFERENCES guest(id) ON DELETE SET NULL, -- NULL = organizer
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bring_item_session ON bring_item(session_id, pos);
+CREATE TABLE IF NOT EXISTS bring_claim (
+  item_id    TEXT NOT NULL REFERENCES bring_item(id) ON DELETE CASCADE,
+  guest_id   TEXT NOT NULL REFERENCES guest(id) ON DELETE CASCADE,
+  note       TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, guest_id)
+);

@@ -1,6 +1,6 @@
 import webpush from 'web-push';
 import { type DB, tx } from '../db/db.ts';
-import { DomainError } from '../domain/service.ts';
+import { DomainError } from '../domain/errors.ts';
 import { asLang, fill, fmtDate, isKind, messages, SILENT_ORGANIZER, URGENT_ORGANIZER, type Lang } from './messages.ts';
 
 export interface PushPayload {
@@ -286,7 +286,18 @@ export class Notifier {
     const session = p.sessionId ? this.one('SELECT starts_at FROM session WHERE id = ?', p.sessionId) : undefined;
     const name = p.name ?? (p.guestId ? this.one('SELECT name FROM guest WHERE id = ?', p.guestId)?.name : undefined);
     const until = p.expires ?? p.until;
+    const items =
+      o.guest_id && p.sessionId
+        ? this.all(
+            'SELECT i.name FROM bring_claim c JOIN bring_item i ON i.id = c.item_id WHERE c.guest_id = ? AND i.session_id = ? ORDER BY i.pos',
+            o.guest_id,
+            p.sessionId,
+          )
+            .map((r) => r.name)
+            .join(', ')
+        : '';
     return {
+      items,
       series: o.title,
       date: session ? fmtDate(session.starts_at, lang) : '',
       until: until ? fmtDate(until, lang) : '',
@@ -296,8 +307,10 @@ export class Notifier {
 
   private render(o: Row, lang: Lang): { title: string; body: string } | null {
     if (!isKind(o.kind)) return null;
-    const t = messages[lang][o.kind];
     const v = this.vars(o, lang);
+    // Day-before reminder mentions what the guest is bringing.
+    const kind = o.kind === 'session_reminder' && v.items ? 'session_reminder_bring' : o.kind;
+    const t = messages[lang][kind];
     return { title: fill(t.title, v), body: fill(t.body, v) };
   }
 

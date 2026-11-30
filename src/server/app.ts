@@ -204,6 +204,24 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       result: svc.respondOffer(me(req).id, params(req).sid!, body(req).accept),
     }));
 
+    // Who brings what: only guests coming to that date (checked in BringService).
+    g.post('/sessions/:sid/items', { schema: { body: obj({ name: str(60), note: { type: 'string', maxLength: 120 } }, ['name']) } }, async (req, reply) => {
+      const b = body(req);
+      return reply.code(201).send({ id: svc.bring.addItem(me(req).series_id, params(req).sid!, b.name, b.note, me(req).id) });
+    });
+    g.put('/items/:iid/claim', { schema: { body: obj({ note: { type: 'string', maxLength: 80 } }) } }, async (req) => {
+      svc.bring.claim(me(req).series_id, params(req).iid!, me(req).id, body(req).note);
+      return { ok: true };
+    });
+    g.delete('/items/:iid/claim', async (req) => {
+      svc.bring.unclaim(me(req).series_id, params(req).iid!, me(req).id);
+      return { ok: true };
+    });
+    g.delete('/items/:iid', async (req) => {
+      svc.bring.removeItem(me(req).series_id, params(req).iid!, me(req).id);
+      return { ok: true };
+    });
+
     pushRoutes(g, (req) => ({ guestId: me(req).id }), (req) => `/g?s=${encodeURIComponent(me(req).series_id)}`);
   }, { prefix: '/api/guest' });
 
@@ -231,10 +249,43 @@ function manageRoutes(
 
   m.get('', async (req) => ({
     ...svc.view(seriesOf(req)),
+    bring: svc.bring.view(seriesOf(req)),
     joinSecret: svc.joinSecret(seriesOf(req)),
     pushDevices: notifier?.guestDeviceCounts(seriesOf(req)) ?? {},
     pushEnabled: !!notifier,
   }));
+
+  // Who brings what (organizers): template, per-date items, claims on behalf of guests.
+  const itemBody = { schema: { body: obj({ name: str(60), note: { type: 'string', maxLength: 120 } }, ['name']) } };
+  m.post('/bring/template', itemBody, async (req, reply) => {
+    const b = body(req);
+    return reply.code(201).send({ id: svc.bring.addTemplateItem(seriesOf(req), b.name, b.note) });
+  });
+  m.delete('/bring/template/:tid', async (req) => {
+    svc.bring.removeTemplateItem(seriesOf(req), params(req).tid!);
+    return { ok: true };
+  });
+  m.post('/sessions/:sid/items', itemBody, async (req, reply) => {
+    const b = body(req);
+    return reply.code(201).send({ id: svc.bring.addItem(seriesOf(req), sessionIn(req), b.name, b.note) });
+  });
+  m.patch('/items/:iid', itemBody, async (req) => {
+    const b = body(req);
+    svc.bring.updateItem(seriesOf(req), params(req).iid!, b.name, b.note);
+    return { ok: true };
+  });
+  m.delete('/items/:iid', async (req) => {
+    svc.bring.removeItem(seriesOf(req), params(req).iid!);
+    return { ok: true };
+  });
+  m.put('/items/:iid/claims/:gid', { schema: { body: obj({ note: { type: 'string', maxLength: 80 } }) } }, async (req) => {
+    svc.bring.claim(seriesOf(req), params(req).iid!, guestIn(req), body(req).note);
+    return { ok: true };
+  });
+  m.delete('/items/:iid/claims/:gid', async (req) => {
+    svc.bring.unclaim(seriesOf(req), params(req).iid!, guestIn(req));
+    return { ok: true };
+  });
 
   // Messages to guests: stored (visible on their page) and pushed right away.
   m.get('/messages', async (req) => ({ messages: svc.listMessages(seriesOf(req)) }));
@@ -366,7 +417,7 @@ function guestView(svc: SeriesService, guestId: string, seriesId: string) {
     if (pos >= 0) return [{ sessionId: s.id, state: 'waitlist', position: pos + 1 }];
     return [];
   });
-  return { ...v, me: { ...me, lang: svc.guestLang(guestId), seats }, messages: svc.guestMessages(guestId) };
+  return { ...v, bring: svc.bring.view(seriesId), me: { ...me, lang: svc.guestLang(guestId), seats }, messages: svc.guestMessages(guestId) };
 }
 
 // ───────────────────────── schema helpers ─────────────────────────
