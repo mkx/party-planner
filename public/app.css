@@ -251,6 +251,6 @@ button { border-radius: var(--radius); }
 .composition { display: block; width: calc(100% + 32px); margin: 0 -16px 12px; }
 .composition.hero { height: 150px; margin-top: -12px; }
 .composition.strip { margin-top: -12px; }
-.composition.strip { height: 44px; margin-bottom: 4px; }
+.composition.strip { height: 48px; margin-bottom: 8px; }
 .s-red { fill: var(--red); } .s-cobalt { fill: var(--cobalt); } .s-ochre { fill: var(--ochre); }
 .s-ink { fill: var(--text); } .s-sage { fill: var(--sage); } .s-paper { fill: var(--bg); }
