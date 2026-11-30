@@ -220,6 +220,7 @@ export default {
   'push.testFailed': "Impossible de la remettre. Désactive puis réactive les notifications.",
   'guest.messages': "Messages de l’organisation",
   'guests.pushOn': "notifications activées",
+  'msg.short': "Message",
   'msg.title': "Messages aux invité·es",
   'msg.to': "À",
   'msg.toAll': "Tous les invité·es ({n})",

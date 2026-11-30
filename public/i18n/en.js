@@ -220,6 +220,7 @@ export default {
   'push.testFailed': "Could not be delivered. Turn notifications off and on again.",
   'guest.messages': "Messages from the organizers",
   'guests.pushOn': "notifications on",
+  'msg.short': "Message",
   'msg.title': "Messages to guests",
   'msg.to': "To",
   'msg.toAll': "All guests ({n})",

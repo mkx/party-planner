@@ -221,6 +221,7 @@ export default {
   'push.testFailed': "Konnte nicht zugestellt werden. Schalte die Benachrichtigungen aus und wieder ein.",
   'guest.messages': "Nachrichten der Organisation",
   'guests.pushOn': "Benachrichtigungen an",
+  'msg.short': "Nachricht",
   'msg.title': "Nachrichten an Gäste",
   'msg.to': "An",
   'msg.toAll': "Alle Gäste ({n})",

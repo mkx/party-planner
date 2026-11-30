@@ -169,3 +169,27 @@ test('regenerated join link replaces the old one', async () => {
   assert.equal((await call({ method: 'POST', url: `/api/join/${id}`, body: { secret: joinSecret, name: 'A' } })).status, 403);
   assert.equal((await call({ method: 'POST', url: `/api/join/${id}`, body: { secret: fresh, name: 'A' } })).status, 201);
 });
+
+test('caching: HTML revalidated, versioned assets immutable, old versions not cached, API no-store', async () => {
+  const { ASSET_VERSION } = await import('../src/server/frontend.ts');
+  const app = buildApp({ svc: new SeriesService(openDb()), ownerEmail: OWNER });
+  const page = await app.inject({ url: '/g' });
+  assert.equal(page.headers['cache-control'], 'no-cache');
+  assert.ok(page.body.includes(`/assets/${ASSET_VERSION}/js/main.js`));
+  assert.ok(page.body.includes(`/assets/${ASSET_VERSION}/app.css`));
+
+  const main = await app.inject({ url: `/assets/${ASSET_VERSION}/js/main.js` });
+  assert.equal(main.statusCode, 200);
+  assert.equal(main.headers['cache-control'], 'public, max-age=31536000, immutable');
+  const i18n = await app.inject({ url: `/assets/${ASSET_VERSION}/i18n/en.js` });
+  assert.equal(i18n.statusCode, 200);
+  const preact = await app.inject({ url: `/assets/${ASSET_VERSION}/vendor/preact.js` });
+  assert.equal(preact.statusCode, 200);
+  assert.match(String(preact.headers['content-type']), /javascript/);
+
+  const old = await app.inject({ url: '/assets/000000000000/js/main.js' });
+  assert.equal(old.headers['cache-control'], 'no-store');
+  assert.equal((await app.inject({ url: `/assets/${ASSET_VERSION}/../../package.json` })).statusCode, 404);
+  assert.equal((await app.inject({ url: '/static/icons/icon-192.png' })).headers['cache-control'], 'no-cache');
+  assert.equal((await app.inject({ url: '/api/admin/series', headers: { 'x-forwarded-user': OWNER } })).headers['cache-control'], 'no-store');
+});

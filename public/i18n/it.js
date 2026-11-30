@@ -220,6 +220,7 @@ export default {
   'push.testFailed': "Impossibile recapitarla. Disattiva e riattiva le notifiche.",
   'guest.messages': "Messaggi dall’organizzazione",
   'guests.pushOn': "notifiche attive",
+  'msg.short': "Messaggio",
   'msg.title': "Messaggi agli ospiti",
   'msg.to': "A",
   'msg.toAll': "Tutti gli ospiti ({n})",

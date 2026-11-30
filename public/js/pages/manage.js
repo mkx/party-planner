@@ -26,6 +26,7 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
   const call = role === 'owner' ? ownerSeriesApi(seriesId) : cohostApi(token);
   const d = useData(() => call('GET', ''), [seriesId, token]);
   const view = d.data;
+  const [msgPreset, setMsgPreset] = useState(null);
 
   useEffect(() => {
     if (view && role === 'cohost') rememberLink({ kind: 'cohost', seriesId: view.series.id, title: view.series.title, secret: token });
@@ -35,6 +36,15 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
   if (!view) return html`<${Layout} onLang=${onLang}><${Loading} /><//>`;
   const { series } = view;
   const ctx = { view, call, d, role };
+  // "Message" on a guest row pre-selects that guest in the message form.
+  const messageGuest = (guestId) => {
+    setMsgPreset({ guestId, at: Date.now() });
+    const el = document.getElementById('messages');
+    if (el) {
+      el.open = true;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return html`
     <${Layout} title=${series.title} onLang=${onLang}>
@@ -55,9 +65,9 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
 
       ${(series.status === 'review') && html`<${Review} ...${ctx} />`}
       ${series.status === 'open' && html`<${OpenPhase} ...${ctx} />`}
-      <${MessagesSection} ...${ctx} />
+      <${MessagesSection} ...${ctx} preset=${msgPreset} />
       <${Sessions} ...${ctx} />
-      <${Guests} ...${ctx} />
+      <${Guests} ...${ctx} onMessage=${messageGuest} />
       <${Section} title=${t('push.title')} open=${false}>
         <${PushCard} call=${role === 'owner' ? ownerApi : call} lang=${lang} hint=${t(role === 'owner' ? 'push.ownerHint' : 'push.cohostHint')} />
       <//>
@@ -304,7 +314,7 @@ function Sessions({ view, call, d }) {
 
 // ───────────────────────── guests ─────────────────────────
 
-function Guests({ view, call, d }) {
+function Guests({ view, call, d, onMessage }) {
   const [name, setName] = useState('');
   const [newLink, setNewLink] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -320,7 +330,7 @@ function Guests({ view, call, d }) {
   return html`
     <${Section} title=${t('guests.title', { n: view.guests.length })} open=${false}>
       <ul class="plain guest-list">
-        ${view.guests.map((g) => html`<${GuestRow} key=${g.id} g=${g} view=${view} call=${call} d=${d}
+        ${view.guests.map((g) => html`<${GuestRow} key=${g.id} g=${g} view=${view} call=${call} d=${d} onMessage=${onMessage}
           editing=${editing === g.id} onEdit=${() => setEditing(editing === g.id ? null : g.id)} />`)}
       </ul>
       ${view.guests.length === 0 && html`<p class="muted">${t('guests.none')}</p>`}
@@ -337,7 +347,7 @@ function Guests({ view, call, d }) {
   `;
 }
 
-function GuestRow({ g, view, call, d, editing, onEdit }) {
+function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
   const [prefs, setPrefs] = useState(prefsOf(g));
   const [link, setLink] = useState(null);
   useEffect(() => setPrefs(prefsOf(g)), [editing]);
@@ -353,7 +363,10 @@ function GuestRow({ g, view, call, d, editing, onEdit }) {
           ${g.manual && html` <${Chip} kind="soft">${t('guests.manual')}<//>`}
           <span class="muted small"> · ${t('guests.summary', { desired: g.desired, want, ifNeeded: g.ranking.length - want })}</span>
         </span>
-        <button class="link small" onClick=${onEdit}>${editing ? t('common.close') : t('common.edit')}</button>
+        <span class="row">
+          <button class="link small" onClick=${() => onMessage(g.id)}>✉️ ${t('msg.short')}</button>
+          <button class="link small" onClick=${onEdit}>${editing ? t('common.close') : t('common.edit')}</button>
+        </span>
       </div>
       ${g.ranking.length > 0 && !editing &&
       html`<div class="small muted">${g.ranking.map((r, i) => {
@@ -481,10 +494,15 @@ function Cohosts({ view, d, seriesId }) {
 
 // ───────────────────────── messages to guests ─────────────────────────
 
-function MessagesSection({ view, call, d }) {
+function MessagesSection({ view, call, d, preset }) {
   const history = useData(() => call('GET', '/messages'), [view.series.id]);
   const [to, setTo] = useState('all');
   const [chosen, setChosen] = useState([]);
+  useEffect(() => {
+    if (!preset) return;
+    setTo('choose');
+    setChosen([preset.guestId]);
+  }, [preset?.at]);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
   const planned = view.sessions.filter((s) => s.status === 'planned');

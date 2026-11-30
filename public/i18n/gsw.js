@@ -221,6 +221,7 @@ export default {
   'push.testFailed': "Hät nöd chöne zuegstellt werde. Schalt d Benachrichtigige uus und wieder ii.",
   'guest.messages': "Nachrichte vo de Organisation",
   'guests.pushOn': "Benachrichtigige aa",
+  'msg.short': "Nachricht",
   'msg.title': "Nachrichte a d Gescht",
   'msg.to': "A",
   'msg.toAll': "Alli Gescht ({n})",
