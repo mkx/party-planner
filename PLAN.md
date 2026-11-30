@@ -82,6 +82,10 @@ All data deleted 90 days after the series' last session.
    Preact + htm served from the app (no build step, no CDN), strict CSP,
    mobile first, tap-based ranking editor
 4. i18n (en, de-CH, gsw, fr, it)  ✓  — built into the pages
-5. Push + scheduler  ← next
-   (deadline → auto allocation, offer expiry, reminders, retention)
-6. Docker Compose with Traefik labels + deploy guide
+5. Push + scheduler  ✓
+   Web push (VAPID) per device and role, organizer updates bundled every
+   30 min, background job every minute: deadline → line-up proposal,
+   offer expiry, reminders (deadline −2 days, offer −2 h, session −1 day),
+   finish + delete after 90 days. PWA manifest + service worker,
+   .ics download for confirmed seats.
+6. Docker Compose with Traefik labels + deploy guide  ← next

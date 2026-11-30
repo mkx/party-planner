@@ -1,6 +1,7 @@
 import { html, useState, useEffect, useCallback } from './lib.js';
 import { t, LANGS, getLang, errorText } from './i18n.js';
 import { fmtRange } from './time.js';
+import { pushState, enablePush, disablePush } from './push.js';
 
 // ───────────────────────── layout ─────────────────────────
 
@@ -272,3 +273,82 @@ export function interestFor(view, sessionId) {
 }
 
 export const nameOf = (view, id) => view.guests.find((g) => g.id === id)?.name ?? '?';
+
+// ───────────────────────── push notifications ─────────────────────────
+
+/**
+ * Turn push notifications on/off for one role on this device.
+ * `prominent`: shown as a call to action, hidden once notifications are on.
+ */
+export function PushCard({ call, lang, prominent = false, hint }) {
+  const [state, setState] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    pushState(call).then(setState, () => setState('unsupported'));
+  }, []);
+  // Keep the language of organizer pushes in sync with the page.
+  useEffect(() => {
+    if (state === 'on') enablePush(call, lang).catch(() => {});
+  }, [lang]);
+
+  if (!state || state === 'not-configured') return null;
+  if (prominent && (state === 'on' || state === 'unsupported' || state === 'denied')) return null;
+  const act = async (fn, next) => {
+    setBusy(true);
+    try {
+      await fn();
+      setState(next);
+      setError(null);
+    } catch (e) {
+      setError(e);
+      if (e.code === 'push_denied') setState('denied');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`
+    <div class=${prominent ? 'notice' : 'push-card'}>
+      <strong>🔔 ${t('push.title')}</strong>
+      ${state === 'ios-install' && html`<p class="small">${t('push.iosInstall')}</p>`}
+      ${state === 'unsupported' && html`<p class="small muted">${t('push.unsupported')}</p>`}
+      ${state === 'denied' && html`<p class="small muted">${t('push.denied')}</p>`}
+      ${state === 'off' &&
+      html`<p class="small">${hint ?? t('push.offText')}</p>
+        <button disabled=${busy} onClick=${() => act(() => enablePush(call, lang), 'on')}>${t('push.enable')}</button>`}
+      ${state === 'on' &&
+      html`<p class="small ok">✓ ${t('push.on')}</p>
+        <button class="link small" disabled=${busy} onClick=${() => act(() => disablePush(call), 'off')}>${t('push.disable')}</button>`}
+      <${ErrorBox} error=${error} />
+    </div>
+  `;
+}
+
+// ───────────────────────── calendar ─────────────────────────
+
+const icsDate = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+const icsText = (s) => String(s ?? '').replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+
+/** Download an .ics file for one session. */
+export function downloadIcs(session, series) {
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//party-planner//EN',
+    'BEGIN:VEVENT',
+    `UID:${session.id}@party-planner`,
+    `DTSTAMP:${icsDate(new Date().toISOString())}`,
+    `DTSTART:${icsDate(session.startsAt)}`,
+    `DTEND:${icsDate(session.endsAt)}`,
+    `SUMMARY:${icsText(series.title)}`,
+    `DESCRIPTION:${icsText(series.description)}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${series.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'event'}.ics`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

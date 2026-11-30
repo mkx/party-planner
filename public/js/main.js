@@ -1,11 +1,22 @@
 import { html, render, useState } from './lib.js';
 import { setLang, getLang } from './i18n.js';
-import { tokenFromHash } from './store.js';
+import { tokenFromHash, savedLinks } from './store.js';
+import { registerServiceWorker } from './push.js';
+import { linkFor } from './components.js';
 import { Home } from './pages/home.js';
 import { Join } from './pages/join.js';
 import { Guest } from './pages/guest.js';
 import { Dashboard } from './pages/dashboard.js';
 import { Manage } from './pages/manage.js';
+
+// Notifications open /g?s=<series> or /h?s=<series>: continue with the link saved on this device.
+const wanted = new URLSearchParams(location.search).get('s');
+if (wanted && !location.hash && (location.pathname === '/g' || location.pathname === '/h')) {
+  const kind = location.pathname === '/g' ? 'guest' : 'cohost';
+  const l = savedLinks().find((x) => x.kind === kind && x.seriesId === wanted);
+  if (l) location.replace(kind === 'guest' ? linkFor.guest(l.secret) : linkFor.cohost(l.secret));
+}
+registerServiceWorker();
 
 function route() {
   const p = location.pathname.replace(/\/+$/, '') || '/';
@@ -20,12 +31,18 @@ function route() {
 
 function App() {
   const [lang, setL] = useState(getLang());
+  // Language picked by the person (remembered on this device).
   const onLang = (l) => {
     setLang(l);
     setL(l);
   };
+  // Language taken over from their stored profile (not remembered as a choice).
+  const adoptLang = (l) => {
+    setLang(l, { remember: false });
+    setL(l);
+  };
   const r = route();
-  const props = { ...r, lang, onLang };
+  const props = { ...r, lang, onLang, adoptLang };
   switch (r.page) {
     case 'dashboard':
       return html`<${Dashboard} ...${props} />`;

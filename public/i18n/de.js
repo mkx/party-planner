@@ -202,4 +202,18 @@ export default {
   'cohosts.revoke': 'Widerrufen',
   'cohosts.revokeConfirm': 'Diesen Co-Gastgeber-Link widerrufen?',
   'cohosts.revoked': 'widerrufen',
+
+  'push.title': "Benachrichtigungen",
+  'push.offText': "Erhalte eine Nachricht, wenn ein Platz für dich frei wird oder die Einteilung da ist.",
+  'push.enable': "Benachrichtigungen einschalten",
+  'push.on': "Benachrichtigungen sind auf diesem Gerät eingeschaltet.",
+  'push.disable': "Ausschalten",
+  'push.denied': "Benachrichtigungen sind in den Browser-Einstellungen für diese Seite blockiert.",
+  'push.unsupported': "Dieser Browser kann keine Benachrichtigungen empfangen. Schau ab und zu auf dieser Seite vorbei.",
+  'push.iosInstall': "Auf dem iPhone: Tippe auf Teilen (□↑) und dann «Zum Home-Bildschirm». Öffne die App vom Home-Bildschirm und schalte dort die Benachrichtigungen ein.",
+  'push.ownerHint': "Erhalte neue Anmeldungen und Änderungen (gesammelt) und eine Nachricht, wenn eine Einteilung zur Prüfung bereit ist.",
+  'push.cohostHint': "Erhalte Neuigkeiten zu diesem Anlass auf diesem Gerät.",
+  'err.push_failed': "Benachrichtigungen konnten auf diesem Gerät nicht eingeschaltet werden (im privaten Modus nicht möglich).",
+  'err.push_denied': "Benachrichtigungen wurden nicht erlaubt.",
+  'seat.addCalendar': "Kalender",
 };

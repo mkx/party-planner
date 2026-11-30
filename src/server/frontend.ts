@@ -38,6 +38,14 @@ export async function frontend(app: FastifyInstance) {
     reply.type('text/javascript; charset=utf-8').header('cache-control', 'public, max-age=86400').send(preact),
   );
 
+  // Service worker must be served from the root to control all pages.
+  const sw = readFileSync(publicDir + 'sw.js', 'utf8');
+  app.get('/sw.js', async (_req, reply) => reply.type('text/javascript; charset=utf-8').header('cache-control', 'no-cache').send(sw));
+  const manifest = readFileSync(publicDir + 'manifest.webmanifest', 'utf8');
+  app.get('/manifest.webmanifest', async (_req, reply) =>
+    reply.type('application/manifest+json; charset=utf-8').header('cache-control', 'public, max-age=3600').send(manifest),
+  );
+
   const index = readFileSync(publicDir + 'index.html', 'utf8');
   const page = async (_req: unknown, reply: any) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(index);
   // Owner pages (/admin*) are protected by Traefik forward-auth; the rest is public.

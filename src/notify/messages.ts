@@ -1,0 +1,163 @@
+// Push notification texts. {series} is the event title; {date} a session; {until} a deadline.
+
+export type Lang = 'en' | 'de' | 'gsw' | 'fr' | 'it';
+type Text = { title: string; body: string };
+const KINDS = [
+  'lineup_published',
+  'seat_offered',
+  'offer_reminder',
+  'seat_assigned',
+  'session_cancelled',
+  'deadline_reminder',
+  'session_reminder',
+  'allocation_ready',
+  'offer_for_manual_guest',
+] as const;
+export type Kind = (typeof KINDS)[number];
+type Dict = Record<Kind, Text> & { lines: Record<string, string>; more: string; digestTitle: string };
+export const isKind = (k: string): k is Kind => (KINDS as readonly string[]).includes(k);
+
+const en: Dict = {
+  lineup_published: { title: '{series}: the line-up is out', body: 'See which dates you got.' },
+  seat_offered: { title: '{series}: a seat is free for you!', body: '{date} – please confirm by {until}.' },
+  offer_reminder: { title: '{series}: your seat offer expires soon', body: '{date} – confirm by {until}.' },
+  seat_assigned: { title: '{series}: you’re in', body: '{date}' },
+  session_cancelled: { title: '{series}: date cancelled', body: '{date} is cancelled.' },
+  deadline_reminder: { title: '{series}: your preferences are missing', body: 'Please choose your dates by {until}.' },
+  session_reminder: { title: '{series}: see you soon!', body: '{date}' },
+  allocation_ready: { title: '{series}: line-up ready for review', body: 'Check it and publish it.' },
+  offer_for_manual_guest: { title: '{series}: seat offer for {name}', body: '{date} – answer for them by {until}.' },
+  digestTitle: '{series}: {n} updates',
+  more: '… and {n} more',
+  lines: {
+    guest_joined: '{name} joined',
+    preferences_changed: '{name} updated their preferences',
+    seat_booked: '{name} booked {date}',
+    seat_left: '{name} gave up {date}',
+    offer_accepted: '{name} accepted {date}',
+    offer_declined: '{name} declined {date}',
+    offer_expired: '{name} let the offer for {date} expire',
+    guest_left: '{name} left',
+  },
+};
+
+const de: Dict = {
+  lineup_published: { title: '{series}: die Einteilung ist da', body: 'Schau, welche Termine du hast.' },
+  seat_offered: { title: '{series}: ein Platz ist für dich frei!', body: '{date} – bitte bis {until} bestätigen.' },
+  offer_reminder: { title: '{series}: dein Platzangebot läuft bald ab', body: '{date} – bis {until} bestätigen.' },
+  seat_assigned: { title: '{series}: du bist dabei', body: '{date}' },
+  session_cancelled: { title: '{series}: Termin abgesagt', body: '{date} ist abgesagt.' },
+  deadline_reminder: { title: '{series}: deine Wünsche fehlen noch', body: 'Bitte wähl deine Termine bis {until}.' },
+  session_reminder: { title: '{series}: bis bald!', body: '{date}' },
+  allocation_ready: { title: '{series}: Einteilung bereit zur Prüfung', body: 'Prüfen und veröffentlichen.' },
+  offer_for_manual_guest: { title: '{series}: Platzangebot für {name}', body: '{date} – bitte bis {until} für sie/ihn antworten.' },
+  digestTitle: '{series}: {n} Neuigkeiten',
+  more: '… und {n} weitere',
+  lines: {
+    guest_joined: '{name} hat sich angemeldet',
+    preferences_changed: '{name} hat die Wünsche geändert',
+    seat_booked: '{name} hat {date} gebucht',
+    seat_left: '{name} hat {date} freigegeben',
+    offer_accepted: '{name} hat {date} angenommen',
+    offer_declined: '{name} hat {date} abgelehnt',
+    offer_expired: '{name} hat das Angebot für {date} verfallen lassen',
+    guest_left: '{name} ist ausgetreten',
+  },
+};
+
+const gsw: Dict = {
+  lineup_published: { title: '{series}: d Iiteilig isch da', body: 'Lueg, weli Termin du häsch.' },
+  seat_offered: { title: '{series}: es isch en Platz für dich frei!', body: '{date} – bitte bis {until} bestätige.' },
+  offer_reminder: { title: '{series}: dis Platzaagebot lauft bald ab', body: '{date} – bis {until} bestätige.' },
+  seat_assigned: { title: '{series}: du bisch derbii', body: '{date}' },
+  session_cancelled: { title: '{series}: Termin abgseit', body: '{date} isch abgseit.' },
+  deadline_reminder: { title: '{series}: dini Wünsch fähled no', body: 'Bitte wähl dini Termin bis {until}.' },
+  session_reminder: { title: '{series}: bis bald!', body: '{date}' },
+  allocation_ready: { title: '{series}: Iiteilig parat zum Aaluege', body: 'Prüefe und veröffentliche.' },
+  offer_for_manual_guest: { title: '{series}: Platzaagebot für {name}', body: '{date} – bitte bis {until} für si/ihn antworte.' },
+  digestTitle: '{series}: {n} Neuigkeite',
+  more: '… und {n} witeri',
+  lines: {
+    guest_joined: '{name} hät sich aagmäldet',
+    preferences_changed: '{name} hät d Wünsch gänderet',
+    seat_booked: '{name} hät {date} buechet',
+    seat_left: '{name} hät {date} freigää',
+    offer_accepted: '{name} hät {date} aagnoh',
+    offer_declined: '{name} hät {date} abgläh',
+    offer_expired: '{name} hät s Aagebot für {date} verfalle laa',
+    guest_left: '{name} isch uusträte',
+  },
+};
+
+const fr: Dict = {
+  lineup_published: { title: '{series} : la répartition est là', body: 'Découvre tes dates.' },
+  seat_offered: { title: '{series} : une place s’est libérée pour toi !', body: '{date} – merci de confirmer d’ici {until}.' },
+  offer_reminder: { title: '{series} : ton offre de place expire bientôt', body: '{date} – confirme d’ici {until}.' },
+  seat_assigned: { title: '{series} : tu es inscrit·e', body: '{date}' },
+  session_cancelled: { title: '{series} : date annulée', body: '{date} est annulée.' },
+  deadline_reminder: { title: '{series} : il manque tes préférences', body: 'Choisis tes dates d’ici {until}.' },
+  session_reminder: { title: '{series} : à bientôt !', body: '{date}' },
+  allocation_ready: { title: '{series} : répartition prête à vérifier', body: 'Vérifie-la et publie-la.' },
+  offer_for_manual_guest: { title: '{series} : offre de place pour {name}', body: '{date} – réponds pour cette personne d’ici {until}.' },
+  digestTitle: '{series} : {n} nouveautés',
+  more: '… et {n} de plus',
+  lines: {
+    guest_joined: '{name} s’est inscrit·e',
+    preferences_changed: '{name} a modifié ses préférences',
+    seat_booked: '{name} a réservé {date}',
+    seat_left: '{name} a libéré {date}',
+    offer_accepted: '{name} a accepté {date}',
+    offer_declined: '{name} a refusé {date}',
+    offer_expired: '{name} a laissé expirer l’offre pour {date}',
+    guest_left: '{name} est parti·e',
+  },
+};
+
+const it: Dict = {
+  lineup_published: { title: '{series}: la suddivisione è pronta', body: 'Guarda quali date hai.' },
+  seat_offered: { title: '{series}: si è liberato un posto per te!', body: '{date} – conferma entro {until}.' },
+  offer_reminder: { title: '{series}: la tua offerta di posto scade presto', body: '{date} – conferma entro {until}.' },
+  seat_assigned: { title: '{series}: ci sei', body: '{date}' },
+  session_cancelled: { title: '{series}: data annullata', body: '{date} è annullata.' },
+  deadline_reminder: { title: '{series}: mancano le tue preferenze', body: 'Scegli le tue date entro {until}.' },
+  session_reminder: { title: '{series}: a presto!', body: '{date}' },
+  allocation_ready: { title: '{series}: suddivisione pronta da controllare', body: 'Controllala e pubblicala.' },
+  offer_for_manual_guest: { title: '{series}: offerta di posto per {name}', body: '{date} – rispondi per questa persona entro {until}.' },
+  digestTitle: '{series}: {n} novità',
+  more: '… e altre {n}',
+  lines: {
+    guest_joined: '{name} si è iscritto/a',
+    preferences_changed: '{name} ha modificato le preferenze',
+    seat_booked: '{name} ha prenotato {date}',
+    seat_left: '{name} ha liberato {date}',
+    offer_accepted: '{name} ha accettato {date}',
+    offer_declined: '{name} ha rifiutato {date}',
+    offer_expired: '{name} ha lasciato scadere l’offerta per {date}',
+    guest_left: '{name} è uscito/a',
+  },
+};
+
+export const messages: Record<Lang, Dict> = { en, de, gsw, fr, it };
+const LOCALES: Record<Lang, string> = { en: 'en-GB', de: 'de-CH', gsw: 'de-CH', fr: 'fr-CH', it: 'it-CH' };
+
+export const asLang = (l: string | null | undefined): Lang => (l && l in messages ? (l as Lang) : 'en');
+
+export function fill(s: string, vars: Record<string, string | number>): string {
+  return s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+}
+
+export function fmtDate(iso: string, lang: Lang): string {
+  return new Intl.DateTimeFormat(LOCALES[lang], {
+    timeZone: 'Europe/Zurich',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}
+
+/** Kinds sent right away to organizers; everything else is bundled into a digest. */
+export const URGENT_ORGANIZER = new Set(['allocation_ready', 'offer_for_manual_guest']);
+/** Organizer kinds that are the organizer's own action and need no push. */
+export const SILENT_ORGANIZER = new Set(['lineup_published_manual', 'seat_assigned_manual', 'session_cancelled_manual']);

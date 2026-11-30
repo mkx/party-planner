@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { DomainError, SeriesService } from '../domain/service.ts';
 import { frontend } from './frontend.ts';
+import type { Notifier, Target } from '../notify/notifier.ts';
 
 export interface AppOptions {
   svc: SeriesService;
@@ -9,6 +10,11 @@ export interface AppOptions {
   logger?: boolean;
   /** Serve the web pages (default true). */
   frontend?: boolean;
+  /** Push notifications (optional). */
+  notifier?: Notifier;
+  vapidPublicKey?: string;
+  /** Called after every successful write, e.g. to send pushes promptly. */
+  onWrite?: () => void;
 }
 
 const STATUS: Record<string, number> = { not_found: 404, forbidden: 403, invalid: 400, closed: 409, expired: 410 };
@@ -44,6 +50,35 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.get('/healthz', async () => ({ ok: true }));
 
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method !== 'GET' && reply.statusCode < 400) opts.onWrite?.();
+  });
+
+  // ───────────────────────── push ─────────────────────────
+
+  app.get('/api/push/key', async (_req, reply) => {
+    if (!opts.vapidPublicKey || !opts.notifier) return reply.code(404).send({ error: 'not_found', message: 'push not configured' });
+    return { key: opts.vapidPublicKey };
+  });
+
+  /** PUT/DELETE <prefix>/push for one kind of recipient. */
+  const pushRoutes = (r: FastifyInstance, target: (req: FastifyRequest) => Target) => {
+    r.put('/push', { schema: { body: pushSchema } }, async (req, reply) => {
+      if (!opts.notifier) return reply.code(404).send({ error: 'not_found', message: 'push not configured' });
+      const b = body(req);
+      opts.notifier.subscribe(target(req), b.subscription, b.lang ?? 'en');
+      return { ok: true };
+    });
+    r.delete('/push', { schema: { body: obj({ endpoint: str(1000) }, ['endpoint']) } }, async (req) => {
+      opts.notifier?.unsubscribe(target(req), body(req).endpoint);
+      return { ok: true };
+    });
+    // POST (not GET) so the endpoint URL stays out of access logs.
+    r.post('/push/status', { schema: { body: obj({ endpoint: str(1000) }, ['endpoint']) } }, async (req) => ({
+      subscribed: !!opts.notifier?.isSubscribed(target(req), body(req).endpoint),
+    }));
+  };
+
   if (opts.frontend !== false) app.register(frontend);
 
   // ───────────────────────── owner (behind traefik-forward-auth) ─────────────────────────
@@ -56,6 +91,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     });
 
     owner.get('/series', async () => ({ series: svc.listSeries() }));
+
+    pushRoutes(owner, () => ({ owner: true }));
 
     owner.post('/series', { schema: { body: seriesSettingsSchema(true) } }, async (req, reply) => {
       const b = body(req);
@@ -87,10 +124,13 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.register(async (co) => {
     co.decorateRequest('seriesId', '');
+    co.decorateRequest('cohostId', '');
     co.addHook('onRequest', async (req) => {
-      const token = String(req.headers['x-cohost-token'] ?? '');
-      (req as any).seriesId = svc.cohostByToken(token).series_id;
+      const c = svc.cohostByToken(String(req.headers['x-cohost-token'] ?? ''));
+      (req as any).seriesId = c.series_id;
+      (req as any).cohostId = c.id;
     });
+    pushRoutes(co, (req) => ({ cohostId: (req as any).cohostId }));
     manageRoutes(co, svc, (req) => (req as any).seriesId);
   }, { prefix: '/api/cohost' });
 
@@ -153,10 +193,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       result: svc.respondOffer(me(req).id, params(req).sid!, body(req).accept),
     }));
 
-    g.put('/push', { schema: { body: obj({ subscription: { type: ['object', 'null'] } }, ['subscription']) } }, async (req) => {
-      svc.setPushSubscription(me(req).id, body(req).subscription);
-      return { ok: true };
-    });
+    pushRoutes(g, (req) => ({ guestId: me(req).id }));
   }, { prefix: '/api/guest' });
 
   return app;
@@ -294,6 +331,21 @@ const obj = (properties: Record<string, object>, required: string[] = []) => ({
   required,
   additionalProperties: false,
 });
+
+const pushSchema = obj(
+  {
+    subscription: obj(
+      {
+        endpoint: { type: 'string', minLength: 10, maxLength: 1000 },
+        expirationTime: { type: ['number', 'null'] },
+        keys: obj({ p256dh: str(200), auth: str(100) }, ['p256dh', 'auth']),
+      },
+      ['endpoint', 'keys'],
+    ),
+    lang: { enum: LANGS },
+  },
+  ['subscription'],
+);
 
 const preferencesSchema = obj(
   {

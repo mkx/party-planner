@@ -201,4 +201,18 @@ export default {
   'cohosts.revoke': 'Revoke',
   'cohosts.revokeConfirm': 'Revoke this co-host link?',
   'cohosts.revoked': 'revoked',
+
+  'push.title': "Notifications",
+  'push.offText': "Get a message when a seat frees up for you or the line-up is out.",
+  'push.enable': "Turn on notifications",
+  'push.on': "Notifications are on for this device.",
+  'push.disable': "Turn off",
+  'push.denied': "Notifications are blocked in your browser settings for this site.",
+  'push.unsupported': "This browser can’t receive notifications. Check this page now and then.",
+  'push.iosInstall': "On iPhone: tap Share (□↑), then “Add to Home Screen”. Open the app from your home screen and turn on notifications there.",
+  'push.ownerHint': "Get new sign-ups and changes (bundled), and a message when a line-up is ready to review.",
+  'push.cohostHint': "Get updates about this event on this device.",
+  'err.push_failed': "Couldn’t turn on notifications on this device (not possible in private browsing).",
+  'err.push_denied': "Notifications were not allowed.",
+  'seat.addCalendar': "Calendar",
 };

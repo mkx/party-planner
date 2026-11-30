@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from '../lib.js';
-import { t, getLang, langChosen, setLang } from '../i18n.js';
+import { t, getLang, langChosen } from '../i18n.js';
 import { guestApi } from '../api.js';
 import {
   Layout,
@@ -16,11 +16,13 @@ import {
   interestFor,
   nameOf,
   linkFor,
+  PushCard,
+  downloadIcs,
 } from '../components.js';
 import { rememberLink, forgetLink } from '../store.js';
 import { fmtDateTime, fmtRelative } from '../time.js';
 
-export function Guest({ token, lang, onLang }) {
+export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
   const call = guestApi(token);
   const d = useData(() => call('GET', '/'), [token]);
   const view = d.data;
@@ -29,16 +31,14 @@ export function Guest({ token, lang, onLang }) {
   useEffect(() => {
     if (!view) return;
     rememberLink({ kind: 'guest', seriesId: view.series.id, title: view.series.title, secret: token });
-    if (!langChosen() && view.me.lang && view.me.lang !== getLang()) {
-      setLang(view.me.lang, { remember: false });
-      onLang(view.me.lang);
-    }
+    if (!langChosen() && view.me.lang && view.me.lang !== getLang()) adoptLang(view.me.lang);
   }, [view?.series.id]);
 
-  // Store the language choice server-side, so push messages use it.
-  useEffect(() => {
-    if (view && langChosen() && view.me.lang !== lang) call('PATCH', '/', { lang }).catch(() => {});
-  }, [lang, view?.me.lang]);
+  // A language picked in the menu is also stored for the guest, so push messages use it.
+  const onLang = (l) => {
+    chooseLang(l);
+    call('PATCH', '/', { lang: l }).catch(() => {});
+  };
 
   if (d.error && !view) return html`<${Layout} onLang=${onLang}><${ErrorBox} error=${d.error} /><//>`;
   if (!view) return html`<${Layout} onLang=${onLang}><${Loading} /><//>`;
@@ -59,6 +59,7 @@ export function Guest({ token, lang, onLang }) {
       ${isNew && html`<${NewGuestNotice} token=${token} onDone=${() => d.reload()} />`}
       <${ErrorBox} error=${d.error} />
       <${Offers} view=${view} call=${call} d=${d} />
+      <${PushCard} call=${call} lang=${lang} prominent=${true} />
 
       ${series.status === 'preferences' && html`<${MyPreferences} view=${view} call=${call} d=${d} />`}
       ${series.status === 'review' && html`<p class="notice">${t('guest.review')}</p>`}
@@ -71,6 +72,7 @@ export function Guest({ token, lang, onLang }) {
       <//>
 
       <${Section} title=${t('guest.settings')} open=${false}>
+        <${PushCard} call=${call} lang=${lang} />
         <${CopyLink} url=${linkFor.guest(token)} label=${t('guest.yourLink')} note=${t('guest.yourLinkNote')} />
         <p>
           <button class="danger" onClick=${async () => {
@@ -216,7 +218,8 @@ function SessionCard({ s, view, call, d }) {
         <div class="row">
           ${!seat && free > 0 && !atMax && html`<button disabled=${d.busy} onClick=${() => act(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.book')}</button>`}
           ${!seat && (free <= 0 || atMax) && html`<button class="secondary" disabled=${d.busy} onClick=${() => act(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.joinWaitlist')}</button>`}
-          ${seat?.state === 'confirmed' && html`<span class="ok">✓ ${t('seat.confirmed')}</span>
+ ${seat?.state === 'confirmed' && html`<span class="ok">✓ ${t('seat.confirmed')}</span>
+            <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
             <button class="secondary" disabled=${d.busy} onClick=${() => confirm(t('session.leaveConfirm')) && act(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leave')}</button>`}
           ${seat?.state === 'waitlist' && html`<span>${t('seat.waitlist', { pos: seat.position })}</span>
             <button class="secondary" disabled=${d.busy} onClick=${() => act(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leaveWaitlist')}</button>`}

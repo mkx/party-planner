@@ -264,9 +264,6 @@ export class SeriesService {
     return !!this.one('SELECT 1 FROM session WHERE id = ? AND series_id = ?', sessionId, seriesId);
   }
 
-  setPushSubscription(guestId: string, sub: unknown | null): void {
-    this.run('UPDATE guest SET push_sub = ? WHERE id = ?', sub ? JSON.stringify(sub) : null, guestId);
-  }
 
   removeGuest(guestId: string): void {
     tx(this.db, () => {
@@ -590,6 +587,40 @@ export class SeriesService {
       if (w.manual && !w.claimed_at) this.notifyOrganizers(s.id, 'offer_for_manual_guest', payload);
       else this.notifyGuest(s.id, w.guest_id, 'seat_offered', payload);
     }
+  }
+
+  // ───────────────────────── scheduled jobs ─────────────────────────
+
+  /** Series whose preference deadline passed: create the line-up proposal. Returns series ids. */
+  autoAllocateDue(): string[] {
+    const due = this.all(
+      `SELECT s.id FROM series s WHERE s.status = 'preferences' AND s.deadline IS NOT NULL AND s.deadline <= ?
+         AND EXISTS (SELECT 1 FROM session x WHERE x.series_id = s.id AND x.status = 'planned')`,
+      this.now(),
+    );
+    for (const s of due) this.runAllocation(s.id);
+    return due.map((s) => s.id);
+  }
+
+  /** Mark series finished after their last session; delete data `retentionDays` after it. */
+  housekeeping(retentionDays = 90): { finished: number; deleted: number } {
+    return tx(this.db, () => {
+      const now = this.now();
+      const finished = this.run(
+        `UPDATE series SET status = 'finished' WHERE status = 'open'
+           AND NOT EXISTS (SELECT 1 FROM session x WHERE x.series_id = series.id AND x.status = 'planned' AND x.ends_at > ?)`,
+        now,
+      ).changes;
+      const cutoff = new Date(this.clock().getTime() - retentionDays * 86_400_000).toISOString();
+      const deleted = this.run(
+        `DELETE FROM series WHERE COALESCE(
+           (SELECT MAX(ends_at) FROM session x WHERE x.series_id = series.id AND x.status != 'cancelled'),
+           created_at) < ?`,
+        cutoff,
+      ).changes;
+      this.run('DELETE FROM outbox WHERE sent_at IS NOT NULL AND sent_at < ?', new Date(this.clock().getTime() - 30 * 86_400_000).toISOString());
+      return { finished: Number(finished), deleted: Number(deleted) };
+    });
   }
 
   // ───────────────────────── views ─────────────────────────

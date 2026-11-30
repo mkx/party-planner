@@ -201,4 +201,18 @@ export default {
   'cohosts.revoke': 'Revoca',
   'cohosts.revokeConfirm': 'Revocare questo link di co-organizzazione?',
   'cohosts.revoked': 'revocato',
+
+  'push.title': "Notifiche",
+  'push.offText': "Ricevi un messaggio quando si libera un posto per te o quando la suddivisione è pronta.",
+  'push.enable': "Attiva le notifiche",
+  'push.on': "Le notifiche sono attive su questo dispositivo.",
+  'push.disable': "Disattiva",
+  'push.denied': "Le notifiche sono bloccate nelle impostazioni del browser per questo sito.",
+  'push.unsupported': "Questo browser non può ricevere notifiche. Controlla questa pagina ogni tanto.",
+  'push.iosInstall': "Su iPhone: tocca Condividi (□↑), poi «Aggiungi alla schermata Home». Apri l’app dalla schermata Home e attiva lì le notifiche.",
+  'push.ownerHint': "Ricevi nuove iscrizioni e modifiche (raggruppate) e un messaggio quando una suddivisione è pronta.",
+  'push.cohostHint': "Ricevi aggiornamenti su questo evento su questo dispositivo.",
+  'err.push_failed': "Impossibile attivare le notifiche su questo dispositivo (non possibile in navigazione privata).",
+  'err.push_denied': "Le notifiche non sono state autorizzate.",
+  'seat.addCalendar': "Calendario",
 };

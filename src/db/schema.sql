@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS guest (
   claimed_at    TEXT,                        -- manual guest took over via private link
   desired       INTEGER NOT NULL DEFAULT 1,
   above_divider INTEGER NOT NULL DEFAULT 0,
-  push_sub      TEXT,
   created_at    TEXT NOT NULL
 );
 
@@ -105,3 +104,27 @@ CREATE TABLE IF NOT EXISTS outbox (
   sent_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox(sent_at);
+
+-- Web push subscriptions. One device (endpoint) can hold several roles,
+-- e.g. guest in two series and organizer: one row per (endpoint, holder).
+CREATE TABLE IF NOT EXISTS push_subscription (
+  endpoint   TEXT NOT NULL,
+  holder     TEXT NOT NULL, -- 'owner' | 'g:<guest id>' | 'c:<cohost id>'
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  guest_id   TEXT REFERENCES guest(id) ON DELETE CASCADE,
+  cohost_id  TEXT REFERENCES cohost(id) ON DELETE CASCADE,
+  owner      INTEGER NOT NULL DEFAULT 0,
+  lang       TEXT NOT NULL DEFAULT 'en',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (endpoint, holder),
+  CHECK ((guest_id IS NOT NULL) + (cohost_id IS NOT NULL) + (owner = 1) = 1)
+);
+CREATE INDEX IF NOT EXISTS push_guest ON push_subscription(guest_id);
+CREATE INDEX IF NOT EXISTS push_cohost ON push_subscription(cohost_id);
+
+-- Reminders already queued, so each is sent once.
+CREATE TABLE IF NOT EXISTS reminder_sent (
+  key        TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);

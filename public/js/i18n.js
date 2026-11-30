@@ -59,4 +59,7 @@ export function t(key, vars) {
   return vars ? s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? '').toString()) : s;
 }
 
-export const errorText = (e) => t('err.' + (e?.code ?? 'internal'));
+export function errorText(e) {
+  const key = 'err.' + (e?.code ?? 'internal');
+  return key in dicts.en ? t(key) : t('err.internal');
+}

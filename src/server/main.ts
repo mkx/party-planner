@@ -2,13 +2,37 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { openDb } from '../db/db.ts';
 import { SeriesService } from '../domain/service.ts';
+import { Notifier, webPushSender } from '../notify/notifier.ts';
 import { buildApp } from './app.ts';
+import { startScheduler } from './scheduler.ts';
 
-const dbPath = process.env.DB_PATH ?? './data/party.db';
+const env = process.env;
+const dbPath = env.DB_PATH ?? './data/party.db';
 if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
 
-const ownerEmail = process.env.OWNER_EMAIL;
+const ownerEmail = env.OWNER_EMAIL;
 if (!ownerEmail) console.warn('OWNER_EMAIL is not set: organizer routes are disabled.');
 
-const app = buildApp({ svc: new SeriesService(openDb(dbPath)), ownerEmail, logger: true });
-await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 3000) });
+const db = openDb(dbPath);
+const svc = new SeriesService(db);
+
+const vapid =
+  env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+    ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT ?? `mailto:${ownerEmail ?? 'admin@localhost'}` }
+    : null;
+if (!vapid) console.warn('VAPID keys not set: push notifications are disabled. Generate them with `npm run vapid`.');
+
+const notifier = new Notifier(db, { send: vapid ? webPushSender(vapid) : null, digestMinutes: Number(env.DIGEST_MINUTES ?? 30) });
+const scheduler = startScheduler({ svc, notifier, retentionDays: Number(env.RETENTION_DAYS ?? 90) });
+
+const app = buildApp({ svc, ownerEmail, logger: true, notifier, vapidPublicKey: vapid?.publicKey, onWrite: () => scheduler.kick() });
+await app.listen({ host: '0.0.0.0', port: Number(env.PORT ?? 3000) });
+
+const shutdown = async () => {
+  scheduler.stop();
+  await app.close();
+  db.close();
+  process.exit(0);
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

@@ -202,4 +202,18 @@ export default {
   'cohosts.revoke': 'Zrugzieh',
   'cohosts.revokeConfirm': 'De Co-Gaschtgeber-Link zrugzieh?',
   'cohosts.revoked': 'zrugzoge',
+
+  'push.title': "Benachrichtigige",
+  'push.offText': "Überchum e Nachricht, wänn en Platz für dich frei wird oder d Iiteilig da isch.",
+  'push.enable': "Benachrichtigige iischalte",
+  'push.on': "Benachrichtigige sind uf dem Grät iigschaltet.",
+  'push.disable': "Uusschalte",
+  'push.denied': "Benachrichtigige sind i de Browser-Iistellige für die Siite blockiert.",
+  'push.unsupported': "De Browser cha kei Benachrichtigige empfange. Lueg ab und zue uf die Siite.",
+  'push.iosInstall': "Ufem iPhone: Tipp uf Teile (□↑) und dänn «Zum Home-Bildschirm». Mach d App vom Home-Bildschirm uf und schalt det d Benachrichtigige ii.",
+  'push.ownerHint': "Überchum neui Aamäldige und Änderige (gsammlet) und e Nachricht, wänn e Iiteilig parat isch.",
+  'push.cohostHint': "Überchum Neuigkeite zu dem Aalass uf dem Grät.",
+  'err.push_failed': "D Benachrichtigige händ uf dem Grät nöd chöne iigschaltet werde (im private Modus gaht das nöd).",
+  'err.push_denied': "Benachrichtigige sind nöd erlaubt worde.",
+  'seat.addCalendar': "Kaländer",
 };

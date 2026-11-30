@@ -1,6 +1,6 @@
 import { html, useState, useEffect } from '../lib.js';
 import { t } from '../i18n.js';
-import { ownerSeriesApi, cohostApi } from '../api.js';
+import { ownerSeriesApi, cohostApi, ownerApi } from '../api.js';
 import {
   Layout,
   Loading,
@@ -16,12 +16,13 @@ import {
   interestFor,
   nameOf,
   linkFor,
+  PushCard,
 } from '../components.js';
 import { rememberLink } from '../store.js';
 import { fmtDateTime, fmtRelative, zurichToIso, isoToZurich } from '../time.js';
 
 /** Series management for the owner (/admin/s/:id) and co-hosts (/h#token). */
-export function Manage({ role, seriesId, token, onLang }) {
+export function Manage({ role, seriesId, token, lang, onLang }) {
   const call = role === 'owner' ? ownerSeriesApi(seriesId) : cohostApi(token);
   const d = useData(() => call('GET', ''), [seriesId, token]);
   const view = d.data;
@@ -56,6 +57,9 @@ export function Manage({ role, seriesId, token, onLang }) {
       ${series.status === 'open' && html`<${OpenPhase} ...${ctx} />`}
       <${Sessions} ...${ctx} />
       <${Guests} ...${ctx} />
+      <${Section} title=${t('push.title')} open=${false}>
+        <${PushCard} call=${role === 'owner' ? ownerApi : call} lang=${lang} hint=${t(role === 'owner' ? 'push.ownerHint' : 'push.cohostHint')} />
+      <//>
       <${Settings} ...${ctx} />
       ${role === 'owner' && html`<${Cohosts} ...${ctx} seriesId=${seriesId} />`}
     <//>

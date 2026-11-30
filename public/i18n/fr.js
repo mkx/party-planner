@@ -201,4 +201,18 @@ export default {
   'cohosts.revoke': 'Révoquer',
   'cohosts.revokeConfirm': 'Révoquer ce lien de co-organisation ?',
   'cohosts.revoked': 'révoqué',
+
+  'push.title': "Notifications",
+  'push.offText': "Reçois un message quand une place se libère pour toi ou que la répartition est prête.",
+  'push.enable': "Activer les notifications",
+  'push.on': "Les notifications sont activées sur cet appareil.",
+  'push.disable': "Désactiver",
+  'push.denied': "Les notifications sont bloquées dans les réglages du navigateur pour ce site.",
+  'push.unsupported': "Ce navigateur ne peut pas recevoir de notifications. Reviens voir cette page de temps en temps.",
+  'push.iosInstall': "Sur iPhone : touche Partager (□↑), puis « Sur l’écran d’accueil ». Ouvre l’app depuis l’écran d’accueil et active les notifications là-bas.",
+  'push.ownerHint': "Reçois les nouvelles inscriptions et modifications (regroupées) et un message quand une répartition est prête.",
+  'push.cohostHint': "Reçois les nouvelles de cet événement sur cet appareil.",
+  'err.push_failed': "Impossible d’activer les notifications sur cet appareil (pas possible en navigation privée).",
+  'err.push_denied': "Les notifications n’ont pas été autorisées.",
+  'seat.addCalendar': "Calendrier",
 };
