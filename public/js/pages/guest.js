@@ -26,6 +26,8 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
   const call = guestApi(token);
   const d = useData(() => call('GET', '/'), [token]);
   const view = d.data;
+  const [advancedChoice, setAdvancedChoice] = useState(null); // null = not decided in this visit
+  const [details, setDetails] = useState(false);
 
   // Remember the link; adopt the guest's stored language unless this device chose one.
   useEffect(() => {
@@ -44,6 +46,23 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
   if (!view) return html`<${Layout} onLang=${onLang}><${Loading} /><//>`;
 
   const { series, me } = view;
+  const seriesKey = 'pp.adv.' + series.id;
+  let stored = null;
+  try {
+    stored = localStorage.getItem(seriesKey);
+  } catch {}
+  // Full view if chosen on this device, or if the guest already made choices the simple view can't show.
+  const advanced = advancedChoice ?? (stored === '1' || needsFullView(view));
+  const setAdvanced = (on) => {
+    setAdvancedChoice(on);
+    try {
+      localStorage.setItem(seriesKey, on ? '1' : '0');
+    } catch {}
+  };
+  const toSimple = () => {
+    if (needsFullView(view) && !confirm(t('simple.backConfirm'))) return;
+    setAdvanced(false);
+  };
   let isNew = false;
   try {
     isNew = sessionStorage.getItem('pp.new') === '1';
@@ -62,15 +81,26 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
       <${Offers} view=${view} call=${call} d=${d} />
       <${PushCard} call=${call} lang=${lang} prominent=${true} />
 
-      ${series.status === 'preferences' && html`<${MyPreferences} view=${view} call=${call} d=${d} />`}
+      ${series.status === 'preferences' &&
+      (advanced
+        ? html`<${MyPreferences} view=${view} call=${call} d=${d} />
+            <p><button class="link small" onClick=${toSimple}>← ${t('simple.back')}</button></p>`
+        : html`<${SimplePick} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
       ${series.status === 'review' && html`<p class="notice">${t('guest.review')}</p>`}
-      ${series.status === 'open' && html`<${MySessions} view=${view} />`}
+      ${series.status === 'open' &&
+      (advanced
+        ? html`<${MySessions} view=${view} />
+            <p><button class="link small" onClick=${toSimple}>← ${t('simple.back')}</button></p>`
+        : html`<${SimpleBooking} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
 
-      <${Section} title=${t('guest.sessions')}>
-        <ul class="cards">
-          ${view.sessions.map((s) => html`<${SessionCard} key=${s.id} s=${s} view=${view} call=${call} d=${d} />`)}
-        </ul>
-      <//>
+      ${advanced || details
+        ? html`<${Section} title=${t('guest.sessions')}>
+            <ul class="cards">
+              ${view.sessions.map((s) => html`<${SessionCard} key=${s.id} s=${s} view=${view} call=${call} d=${d} />`)}
+            </ul>
+            ${!advanced && html`<button class="link small" onClick=${() => setDetails(false)}>${t('simple.hideDetails')}</button>`}
+          <//>`
+        : html`<p><button class="link" onClick=${() => setDetails(true)}>${t('simple.details')}</button></p>`}
 
       <${Section} title=${t('guest.settings')} open=${false}>
         <${PushCard} call=${call} lang=${lang} />
@@ -246,5 +276,94 @@ function Messages({ messages }) {
         )}
       </ul>
     <//>
+  `;
+}
+
+// ───────────────────────── simple view ─────────────────────────
+
+/** True if the guest's choices go beyond "one date" (the simple view would hide them). */
+function needsFullView(view) {
+  const me = view.guests.find((g) => g.id === view.me.id);
+  if (view.series.status === 'open') return view.me.seats.filter((x) => x.state !== 'offered').length > 1 || view.me.seats.some((x) => x.state === 'waitlist');
+  if (!me) return false;
+  return me.ranking.length > 1 || me.desired > 1 || me.wishes.length > 0 || me.ranking.some((r) => r.comment || r.ifNeeded);
+}
+
+/** Preference round: tap one date, saved immediately. */
+function SimplePick({ view, call, d, onMore }) {
+  const me = view.guests.find((g) => g.id === view.me.id);
+  const picked = me?.ranking[0]?.sessionId ?? null;
+  const planned = view.sessions.filter((s) => s.status === 'planned');
+  const pick = (sessionId) =>
+    sessionId !== picked && d.run(() => call('PUT', '/preferences', { ranking: [{ sessionId }], aboveDivider: 1, desired: 1, wishes: [] }));
+  return html`
+    <div class="simple">
+      <h2 class="simple-title">${t('simple.pickTitle')}</h2>
+      <p class="muted small">${t('simple.pickHint')}</p>
+      <${DateChoice} sessions=${planned} view=${view} selected=${picked} onSelect=${pick} disabled=${d.busy} />
+      ${picked && html`<p class="ok small">✓ ${t('simple.saved')}</p>`}
+      ${picked && planned.length > 1 && html`<p class="muted small">${t('simple.flexHint')}</p>`}
+      <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
+      <p class="muted small">${t('simple.moreHint')}</p>
+    </div>
+  `;
+}
+
+/** Big tappable date cards (radio group). Also used on the join page. */
+export function DateChoice({ sessions, view, selected, onSelect, disabled, showFree = false }) {
+  return html`
+    <div class="date-choice" role="radiogroup">
+      ${sessions.map((s) => {
+        const n = view ? interestFor(view, s.id).want.length : 0;
+        const free = s.capacity - (s.confirmed?.length ?? 0) - (s.offered?.length ?? 0);
+        const on = selected === s.id;
+        return html`<button type="button" key=${s.id} role="radio" aria-checked=${on} class=${'date-card' + (on ? ' on' : '')} disabled=${disabled}
+          onClick=${() => onSelect(s.id)}>
+          <span class="date-card-check">${on ? '✓' : ''}</span>
+          <span class="date-card-label">${sessionLabel(s)}</span>
+          <span class="muted small">${showFree ? t('simple.free', { n: free }) : view && n > 0 ? t('simple.interested', { n }) : ''}</span>
+        </button>`;
+      })}
+    </div>
+  `;
+}
+
+/** Booking phase: your date, or one tap to book a free one. */
+function SimpleBooking({ view, call, d, onMore }) {
+  const mine = view.me.seats.filter((x) => x.state === 'confirmed').map((x) => view.sessions.find((s) => s.id === x.sessionId));
+  const upcoming = (s) => s.status === 'planned' && new Date(s.startsAt) > new Date();
+  const free = view.sessions.filter((s) => upcoming(s) && s.capacity - s.confirmed.length - s.offered.length > 0);
+  const hasOffer = view.me.seats.some((x) => x.state === 'offered');
+
+  if (mine.length)
+    return html`
+      <div class="simple">
+        <h2 class="simple-title">${t('simple.yourDate')}</h2>
+        ${mine.map(
+          (s) => html`<div class="date-card on static" key=${s.id}>
+            <span class="date-card-check">✓</span>
+            <span class="date-card-label">${sessionLabel(s)}</span>
+            <span class="row">
+              <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
+              <button class="link small" disabled=${d.busy}
+                onClick=${() => confirm(t('session.leaveConfirm')) && d.run(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leave')}</button>
+            </span>
+          </div>`,
+        )}
+        <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
+      </div>
+    `;
+
+  if (hasOffer) return null; // the offer card above is the one thing to do
+
+  return html`
+    <div class="simple">
+      <h2 class="simple-title">${t('simple.bookTitle')}</h2>
+      ${free.length
+        ? html`<${DateChoice} sessions=${free} selected=${null} showFree=${true} disabled=${d.busy}
+            onSelect=${(id) => d.run(() => call('POST', `/sessions/${id}/book`))} />`
+        : html`<p class="notice">${t('simple.noneFree')}</p>`}
+      <p><button class="secondary small" onClick=${onMore}>${free.length ? t('simple.more') : t('simple.toWaitlist')}</button></p>
+    </div>
   `;
 }

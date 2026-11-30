@@ -76,6 +76,16 @@ Mobile first.
 ## Retention
 All data deleted 90 days after the series' last session.
 
+## Simple view for guests (default)
+- Sign-up: name + "Which date suits you best?" in one step.
+- Preference round: one tap on a date, saved immediately. "More options"
+  opens the full editor (several dates, order, divider, comments, wishes);
+  "Show all dates and who's coming" opens the overview.
+- Booking: your date (calendar, cancel), or one tap to book a free date;
+  waitlists and extra seats under "More options".
+- Choice remembered per device; guests with choices beyond one date open
+  in the full view automatically, so nothing is hidden or lost.
+
 ## Later
 - **Simplified flow** (per-series default set by organizer, guests can expand):
   e.g. first-come-first-served mode without a preference round, one-screen
