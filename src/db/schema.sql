@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS series (
   offer_hours   INTEGER NOT NULL DEFAULT 24,
   status        TEXT NOT NULL DEFAULT 'preferences'
                 CHECK (status IN ('preferences', 'review', 'open', 'finished')),
-  join_hash     TEXT NOT NULL,
+  join_secret   TEXT NOT NULL, -- shareable link secret, kept readable so organizers can re-copy it
   created_at    TEXT NOT NULL
 );
 

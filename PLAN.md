@@ -11,11 +11,15 @@ with one session and no cap.
   existing **Traefik** (labels, placeholders in `.env`), no published port.
 - **Owner**: traefik-forward-auth on `/new`, `/admin/*`, `/api/admin/*`;
   `X-Forwarded-User` must equal `OWNER_EMAIL`. Only the owner creates series.
-- **Co-hosts**: secret link per series `/h/<secret>` (bypasses OAuth); manage
+- **Co-hosts**: secret link per series `/h#<secret>` (bypasses OAuth); manage
   that series only.
 - **Guests**: join link `/e/<series>#<join-secret>` → private link
-  `/g/<guest-secret>`. Public routers strip `X-Forwarded-User`.
-- Secrets: 128-bit random, stored hashed. Join link can be regenerated.
+  `/g#<guest-secret>`. Public routers strip `X-Forwarded-User`.
+- Secrets: 128-bit random, always after `#` so they never reach server logs;
+  the page sends them as `X-Guest-Token` / `X-Cohost-Token` headers.
+  Guest and co-host secrets are stored hashed; the join secret is stored
+  readable so organizers can re-copy the link. Join link can be regenerated.
+- Every write needs the `X-Party-Planner: 1` header (CSRF protection).
 
 ## Guests
 - Self sign-up with a name, or **added manually by an organizer**:
@@ -72,8 +76,9 @@ All data deleted 90 days after the series' last session.
 ## Build order
 1. Data model + allocation logic with tests  ✓
    (+ SQLite schema, series service, waitlist offers, outbox for notifications)
-2. API  ← next
-3. Owner / co-host / guest pages
+2. API (Fastify)  ✓
+   `/api/admin/*` owner, `/api/cohost/*` co-host, `/api/join/*`, `/api/guest/*`
+3. Owner / co-host / guest pages  ← next
 4. i18n
 5. Push + scheduler (deadline, offers, reminders, retention)
 6. Docker Compose with Traefik labels + deploy guide

@@ -1,7 +1,7 @@
 import { type DB, tx } from '../db/db.ts';
 import { allocate, type AllocationResult } from './allocation.ts';
 import { offerExpiry } from './offers.ts';
-import { hashSecret, newId, newSecret } from './secrets.ts';
+import { hashSecret, newId, newSecret, safeEqual } from './secrets.ts';
 
 export class DomainError extends Error {
   code: string;
@@ -54,7 +54,7 @@ export class SeriesService {
 
   checkJoin(seriesId: string, secret: string): Row {
     const s = this.series(seriesId);
-    if (s.join_hash !== hashSecret(secret)) throw new DomainError('forbidden');
+    if (!safeEqual(s.join_secret, secret)) throw new DomainError('forbidden');
     return s;
   }
 
@@ -92,7 +92,7 @@ export class SeriesService {
     const id = newId();
     const joinSecret = newSecret();
     this.run(
-      `INSERT INTO series (id, title, description, capacity, min_to_run, max_per_guest, deadline, offer_hours, join_hash, created_at)
+      `INSERT INTO series (id, title, description, capacity, min_to_run, max_per_guest, deadline, offer_hours, join_secret, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.title,
@@ -102,7 +102,7 @@ export class SeriesService {
       input.maxPerGuest ?? 2,
       input.deadline ?? null,
       input.offerHours ?? 24,
-      hashSecret(joinSecret),
+      joinSecret,
       this.now(),
     );
     return { id, joinSecret };
@@ -123,10 +123,33 @@ export class SeriesService {
     );
   }
 
+  listSeries(): Row[] {
+    return this.all(
+      `SELECT s.id, s.title, s.status, s.deadline, s.created_at,
+              (SELECT COUNT(*) FROM guest g WHERE g.series_id = s.id) AS guests,
+              (SELECT MIN(starts_at) FROM session x WHERE x.series_id = s.id AND x.status = 'planned') AS next_start,
+              (SELECT MAX(ends_at) FROM session x WHERE x.series_id = s.id AND x.status = 'planned') AS last_end
+       FROM series s ORDER BY s.created_at DESC`,
+    );
+  }
+
+  deleteSeries(id: string): void {
+    this.series(id);
+    this.run('DELETE FROM series WHERE id = ?', id);
+  }
+
+  joinSecret(seriesId: string): string {
+    return this.series(seriesId).join_secret;
+  }
+
+  listCohosts(seriesId: string): Row[] {
+    return this.all('SELECT id, label, created_at, revoked_at FROM cohost WHERE series_id = ? ORDER BY created_at', seriesId);
+  }
+
   regenerateJoin(seriesId: string): string {
     this.series(seriesId);
     const secret = newSecret();
-    this.run('UPDATE series SET join_hash = ? WHERE id = ?', hashSecret(secret), seriesId);
+    this.run('UPDATE series SET join_secret = ? WHERE id = ?', secret, seriesId);
     return secret;
   }
 
@@ -227,6 +250,18 @@ export class SeriesService {
   /** A manual guest opened their private link: they now manage their own entry. */
   claim(guestId: string): void {
     this.run('UPDATE guest SET claimed_at = ? WHERE id = ? AND manual = 1 AND claimed_at IS NULL', this.now(), guestId);
+  }
+
+  setLang(guestId: string, lang: string): void {
+    this.run('UPDATE guest SET lang = ? WHERE id = ?', lang, guestId);
+  }
+
+  guestLang(guestId: string): string {
+    return this.guest(guestId).lang;
+  }
+
+  sessionBelongs(sessionId: string, seriesId: string): boolean {
+    return !!this.one('SELECT 1 FROM session WHERE id = ? AND series_id = ?', sessionId, seriesId);
   }
 
   setPushSubscription(guestId: string, sub: unknown | null): void {

@@ -8,10 +8,14 @@
   },
   "scripts": {
     "test": "node --test --disable-warning=ExperimentalWarning test/*.test.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "start": "node --disable-warning=ExperimentalWarning src/server/main.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8"
   }
 }

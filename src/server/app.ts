@@ -1,0 +1,329 @@
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { DomainError, SeriesService } from '../domain/service.ts';
+
+export interface AppOptions {
+  svc: SeriesService;
+  /** Email that traefik-forward-auth must report in X-Forwarded-User for owner routes. */
+  ownerEmail?: string;
+  logger?: boolean;
+}
+
+const STATUS: Record<string, number> = { not_found: 404, forbidden: 403, invalid: 400, closed: 409, expired: 410 };
+const LANGS = ['en', 'de', 'gsw', 'fr', 'it'];
+
+/** Header the frontend sends on every write. Forces a CORS preflight, which blocks cross-site forms (CSRF). */
+export const CSRF_HEADER = 'x-party-planner';
+
+type Body = Record<string, any>;
+const body = (req: FastifyRequest) => (req.body ?? {}) as Body;
+const params = (req: FastifyRequest) => req.params as Record<string, string>;
+
+export function buildApp(opts: AppOptions): FastifyInstance {
+  const { svc } = opts;
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    bodyLimit: 64 * 1024,
+    trustProxy: true,
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
+  });
+
+  app.setErrorHandler((err: any, _req, reply) => {
+    if (err instanceof DomainError) return reply.code(STATUS[err.code] ?? 400).send({ error: err.code, message: err.message });
+    if (err.validation) return reply.code(400).send({ error: 'invalid', message: err.message });
+    app.log.error(err);
+    return reply.code(500).send({ error: 'internal' });
+  });
+
+  app.addHook('onRequest', async (req, reply) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return;
+    if (req.headers[CSRF_HEADER] !== '1') return reply.code(403).send({ error: 'forbidden', message: 'missing CSRF header' });
+  });
+
+  app.get('/healthz', async () => ({ ok: true }));
+
+  // ───────────────────────── owner (behind traefik-forward-auth) ─────────────────────────
+
+  app.register(async (owner) => {
+    owner.addHook('onRequest', async (req, reply) => {
+      if (!opts.ownerEmail) return reply.code(503).send({ error: 'not_configured', message: 'OWNER_EMAIL not set' });
+      const user = String(req.headers['x-forwarded-user'] ?? '').trim().toLowerCase();
+      if (user !== opts.ownerEmail.trim().toLowerCase()) return reply.code(403).send({ error: 'forbidden' });
+    });
+
+    owner.get('/series', async () => ({ series: svc.listSeries() }));
+
+    owner.post('/series', { schema: { body: seriesSettingsSchema(true) } }, async (req, reply) => {
+      const b = body(req);
+      const r = svc.createSeries(toSettings(b) as any);
+      return reply.code(201).send({ id: r.id, joinSecret: r.joinSecret });
+    });
+
+    owner.delete('/series/:id', async (req) => {
+      svc.deleteSeries(params(req).id!);
+      return { ok: true };
+    });
+
+    owner.get('/series/:id/cohosts', async (req) => ({ cohosts: svc.listCohosts(params(req).id!) }));
+
+    owner.post('/series/:id/cohosts', { schema: { body: obj({ label: str(40) }) } }, async (req, reply) => {
+      const r = svc.addCohost(params(req).id!, body(req).label ?? '');
+      return reply.code(201).send({ id: r.id, secret: r.secret });
+    });
+
+    owner.delete('/series/:id/cohosts/:cid', async (req) => {
+      svc.revokeCohost(params(req).cid!);
+      return { ok: true };
+    });
+
+    owner.register(async (m) => manageRoutes(m, svc, (req) => params(req).id!), { prefix: '/series/:id' });
+  }, { prefix: '/api/admin' });
+
+  // ───────────────────────── co-host (secret in X-Cohost-Token) ─────────────────────────
+
+  app.register(async (co) => {
+    co.decorateRequest('seriesId', '');
+    co.addHook('onRequest', async (req) => {
+      const token = String(req.headers['x-cohost-token'] ?? '');
+      (req as any).seriesId = svc.cohostByToken(token).series_id;
+    });
+    manageRoutes(co, svc, (req) => (req as any).seriesId);
+  }, { prefix: '/api/cohost' });
+
+  // ───────────────────────── join (public, secret in body) ─────────────────────────
+
+  app.post('/api/join/:seriesId/info', { schema: { body: obj({ secret: str(64) }, ['secret']) } }, async (req) => {
+    const s = svc.checkJoin(params(req).seriesId!, body(req).secret);
+    const v = svc.view(s.id);
+    return { series: v.series, sessions: v.sessions.map(({ id, startsAt, endsAt, capacity, status }) => ({ id, startsAt, endsAt, capacity, status })), guestCount: v.guests.length };
+  });
+
+  app.post(
+    '/api/join/:seriesId',
+    { schema: { body: obj({ secret: str(64), name: str(60), lang: { enum: LANGS } }, ['secret', 'name']) } },
+    async (req, reply) => {
+      const b = body(req);
+      const r = svc.join(params(req).seriesId!, b.secret, b.name, b.lang ?? 'en');
+      return reply.code(201).send({ guestId: r.guestId, secret: r.secret });
+    },
+  );
+
+  // ───────────────────────── guest (secret in X-Guest-Token) ─────────────────────────
+
+  app.register(async (g) => {
+    g.decorateRequest('guest', null);
+    g.addHook('onRequest', async (req) => {
+      (req as any).guest = svc.guestByToken(String(req.headers['x-guest-token'] ?? ''));
+    });
+    const me = (req: FastifyRequest) => (req as any).guest as Record<string, any>;
+
+    g.get('/', async (req) => {
+      const guest = me(req);
+      if (guest.manual && !guest.claimed_at) svc.claim(guest.id);
+      return guestView(svc, guest.id, guest.series_id);
+    });
+
+    g.patch('/', { schema: { body: obj({ lang: { enum: LANGS } }) } }, async (req) => {
+      svc.setLang(me(req).id, body(req).lang);
+      return { ok: true };
+    });
+
+    g.delete('/', async (req) => {
+      svc.removeGuest(me(req).id);
+      return { ok: true };
+    });
+
+    g.put('/preferences', { schema: { body: preferencesSchema } }, async (req) => {
+      svc.setPreferences(me(req).id, body(req) as any);
+      return guestView(svc, me(req).id, me(req).series_id);
+    });
+
+    g.post('/sessions/:sid/book', async (req) => ({ state: svc.book(me(req).id, params(req).sid!) }));
+
+    g.delete('/sessions/:sid', async (req) => {
+      svc.leave(me(req).id, params(req).sid!);
+      return { ok: true };
+    });
+
+    g.post('/sessions/:sid/offer', { schema: { body: obj({ accept: { type: 'boolean' } }, ['accept']) } }, async (req) => ({
+      result: svc.respondOffer(me(req).id, params(req).sid!, body(req).accept),
+    }));
+
+    g.put('/push', { schema: { body: obj({ subscription: { type: ['object', 'null'] } }, ['subscription']) } }, async (req) => {
+      svc.setPushSubscription(me(req).id, body(req).subscription);
+      return { ok: true };
+    });
+  }, { prefix: '/api/guest' });
+
+  return app;
+}
+
+/** Series management, shared by owner and co-hosts. */
+function manageRoutes(m: FastifyInstance, svc: SeriesService, seriesOf: (req: FastifyRequest) => string) {
+  // Every guest/session id in a route must belong to the caller's series.
+  const guestIn = (req: FastifyRequest) => {
+    const gid = params(req).gid!;
+    if (svc.view(seriesOf(req)).guests.every((g) => g.id !== gid)) throw new DomainError('not_found', 'guest not found');
+    return gid;
+  };
+  const sessionIn = (req: FastifyRequest, sid = params(req).sid!) => {
+    if (!svc.sessionBelongs(sid, seriesOf(req))) throw new DomainError('not_found', 'session not found');
+    return sid;
+  };
+
+  m.get('', async (req) => ({ ...svc.view(seriesOf(req)), joinSecret: svc.joinSecret(seriesOf(req)) }));
+
+  m.patch('', { schema: { body: seriesSettingsSchema(false) } }, async (req) => {
+    svc.updateSeries(seriesOf(req), toSettings(body(req)));
+    return { ok: true };
+  });
+
+  m.post('/join-link', async (req) => ({ joinSecret: svc.regenerateJoin(seriesOf(req)) }));
+
+  m.post(
+    '/sessions',
+    { schema: { body: obj({ startsAt: dt, endsAt: dt, capacity: { type: ['integer', 'null'], minimum: 1 } }, ['startsAt', 'endsAt']) } },
+    async (req, reply) => {
+      const b = body(req);
+      return reply.code(201).send({ id: svc.addSession(seriesOf(req), b as any) });
+    },
+  );
+
+  m.post('/sessions/:sid/cancel', async (req) => {
+    svc.cancelSession(sessionIn(req));
+    return { ok: true };
+  });
+
+  m.put('/sessions/:sid/keep', { schema: { body: obj({ keep: { type: 'boolean' } }, ['keep']) } }, async (req) => {
+    svc.setKeep(sessionIn(req), body(req).keep);
+    return { ok: true };
+  });
+
+  m.post('/guests', { schema: { body: obj({ name: str(60), lang: { enum: LANGS } }, ['name']) } }, async (req, reply) => {
+    const b = body(req);
+    const r = svc.addManualGuest(seriesOf(req), b.name, b.lang ?? 'en');
+    return reply.code(201).send({ guestId: r.guestId, secret: r.secret });
+  });
+
+  m.delete('/guests/:gid', async (req) => {
+    svc.removeGuest(guestIn(req));
+    return { ok: true };
+  });
+
+  m.post('/guests/:gid/link', async (req) => ({ secret: svc.regenerateGuestLink(guestIn(req)) }));
+
+  m.put('/guests/:gid/preferences', { schema: { body: preferencesSchema } }, async (req) => {
+    svc.setPreferences(guestIn(req), body(req) as any, { byOrganizer: true });
+    return { ok: true };
+  });
+
+  m.put('/guests/:gid/reservations/:sid', async (req) => {
+    svc.reserve(guestIn(req), sessionIn(req));
+    return { ok: true };
+  });
+
+  m.delete('/guests/:gid/reservations/:sid', async (req) => {
+    svc.unreserve(guestIn(req), sessionIn(req));
+    return { ok: true };
+  });
+
+  m.post('/guests/:gid/sessions/:sid/assign', async (req) => {
+    svc.assign(guestIn(req), sessionIn(req));
+    return { ok: true };
+  });
+
+  m.delete('/guests/:gid/sessions/:sid', async (req) => {
+    svc.leave(guestIn(req), sessionIn(req));
+    return { ok: true };
+  });
+
+  m.post('/guests/:gid/sessions/:sid/offer', { schema: { body: obj({ accept: { type: 'boolean' } }, ['accept']) } }, async (req) => ({
+    result: svc.respondOffer(guestIn(req), sessionIn(req), body(req).accept),
+  }));
+
+  m.post('/allocation', { schema: { body: obj({ seed: { type: 'integer', minimum: 0 } }) } }, async (req) => {
+    const seed = body(req).seed;
+    svc.runAllocation(seriesOf(req), seed);
+    return svc.proposal(seriesOf(req));
+  });
+
+  m.get('/allocation', async (req) => svc.proposal(seriesOf(req)));
+
+  m.post(
+    '/allocation/move',
+    { schema: { body: obj({ guestId: str(32), from: { type: ['string', 'null'] }, to: { type: ['string', 'null'] } }, ['guestId']) } },
+    async (req) => {
+      const b = body(req);
+      for (const sid of [b.from, b.to]) if (sid) sessionIn(req, sid);
+      return { result: svc.moveInProposal(seriesOf(req), b.guestId, b.from ?? null, b.to ?? null) };
+    },
+  );
+
+  m.post('/publish', async (req) => {
+    svc.publish(seriesOf(req));
+    return { ok: true };
+  });
+}
+
+function guestView(svc: SeriesService, guestId: string, seriesId: string) {
+  const v = svc.view(seriesId);
+  const me = v.guests.find((g) => g.id === guestId)!;
+  type Seat = { sessionId: string; state: 'confirmed' | 'offered' | 'waitlist'; expires?: string; position?: number };
+  const seats = v.sessions.flatMap((s): Seat[] => {
+    if (s.confirmed.includes(guestId)) return [{ sessionId: s.id, state: 'confirmed' }];
+    const offer = s.offered.find((o) => o.guestId === guestId);
+    if (offer) return [{ sessionId: s.id, state: 'offered', expires: offer.expires }];
+    const pos = s.waitlist.indexOf(guestId);
+    if (pos >= 0) return [{ sessionId: s.id, state: 'waitlist', position: pos + 1 }];
+    return [];
+  });
+  return { ...v, me: { ...me, lang: svc.guestLang(guestId), seats } };
+}
+
+// ───────────────────────── schema helpers ─────────────────────────
+
+const str = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
+const dt = { type: 'string', format: 'date-time' };
+const obj = (properties: Record<string, object>, required: string[] = []) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+});
+
+const preferencesSchema = obj(
+  {
+    ranking: {
+      type: 'array',
+      maxItems: 100,
+      items: obj({ sessionId: str(32), comment: { type: 'string', maxLength: 200 } }, ['sessionId']),
+    },
+    aboveDivider: { type: 'integer', minimum: 0 },
+    desired: { type: 'integer', minimum: 0 },
+    wishes: { type: 'array', maxItems: 10, items: str(32) },
+  },
+  ['ranking', 'aboveDivider', 'desired'],
+);
+
+function seriesSettingsSchema(create: boolean) {
+  return obj(
+    {
+      title: str(100),
+      description: { type: 'string', maxLength: 4000 },
+      capacity: { type: 'integer', minimum: 1, maximum: 500 },
+      minToRun: { type: 'integer', minimum: 0, maximum: 500 },
+      maxPerGuest: { type: 'integer', minimum: 1, maximum: 100 },
+      deadline: { type: ['string', 'null'], format: 'date-time' },
+      offerHours: { type: 'integer', minimum: 1, maximum: 168 },
+    },
+    create ? ['title'] : [],
+  );
+}
+
+function toSettings(b: Body) {
+  const out: Record<string, unknown> = {};
+  for (const k of ['title', 'description', 'capacity', 'minToRun', 'maxPerGuest', 'offerHours']) if (b[k] !== undefined) out[k] = b[k];
+  if (b.deadline !== undefined) out.deadline = b.deadline === null ? null : new Date(b.deadline).toISOString();
+  return out;
+}
+
+export type { FastifyReply };
