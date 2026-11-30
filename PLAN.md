@@ -80,6 +80,9 @@ with one session and no cap.
   their own items. Giving up a seat releases their claims for that date.
 - Shown under "Your date" in the simple view and in each date in the full
   view. Day-before reminder: "… – you're bringing: Dessert, Wine".
+- Organizer digest: "Anna no longer brings Dessert (now open), Wine on
+  Fri 5 Feb" when a guest releases items ("Not me after all" or giving up
+  the seat). Organizers' own changes are not reported back.
 
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.

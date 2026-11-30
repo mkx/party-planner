@@ -155,3 +155,37 @@ test('API: guest claims and adds; organizer edits and claims for a manual guest'
   assert.deepEqual(list, ['Cake:0', 'Wine:1', 'Pickles:1', 'Bread:1', 'Cheese:0']);
   assert.deepEqual(ov.bring.template.map((t: any) => t.name), ['Dessert', 'Wine', 'Cheese']);
 });
+
+test('released items reach the organizer digest; organizer changes do not', async () => {
+  const { db, svc, id, s1, join, item, seat, advance, clock } = setup();
+  const a = join('Anna');
+  const b = join('Ben');
+  seat([
+    [a, s1],
+    [b, s1],
+  ]);
+  svc.bring.claim(id, item(s1, 'Dessert').id, a);
+  svc.bring.claim(id, item(s1, 'Wine').id, a);
+  svc.bring.claim(id, item(s1, 'Wine').id, b);
+  const sent: PushPayload[] = [];
+  const n = new Notifier(db, { clock, send: async (_s, p) => (sent.push(p), 'ok') });
+  n.subscribe({ owner: true }, { endpoint: 'https://fcm.googleapis.com/fcm/send/o', keys: { p256dh: 'p'.repeat(20), auth: 'a'.repeat(10) } }, 'en');
+  advance(1);
+  await n.flush(); // clear earlier updates
+  sent.length = 0;
+
+  // Organizer takes Ben off the wine: no update. Ben releases nothing himself.
+  svc.bring.unclaim(id, item(s1, 'Wine').id, b);
+  svc.bring.claim(id, item(s1, 'Wine').id, b);
+  // Anna gives up her seat: releases Dessert (now open) and Wine (Ben still brings it).
+  svc.leave(a, s1);
+  // Ben releases the wine himself: now open.
+  svc.bring.unclaim(id, item(s1, 'Wine').id, b, true);
+  assert.equal(svc.outbox(id).filter((o) => o.kind === 'items_released').length, 2);
+
+  advance(1);
+  await n.flush();
+  const digest = sent.find((p) => p.tag.startsWith('digest'))!;
+  assert.match(digest.body, /Anna no longer brings Dessert \(now open\), Wine on Fri 5 Feb/);
+  assert.match(digest.body, /Ben no longer brings Wine \(now open\) on Fri 5 Feb/);
+});

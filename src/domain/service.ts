@@ -481,7 +481,7 @@ export class SeriesService {
       const seat = this.one('SELECT * FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
       if (!seat) return;
       this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
-      dropClaims(this.db, guestId, sessionId);
+      dropClaims(this.db, guestId, sessionId, this.now());
       if (seat.state !== 'waitlist') {
         const x = this.session(sessionId);
         this.notifyOrganizers(x.series_id, 'seat_left', { guestId, sessionId });

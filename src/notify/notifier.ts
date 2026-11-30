@@ -286,8 +286,12 @@ export class Notifier {
     const session = p.sessionId ? this.one('SELECT starts_at FROM session WHERE id = ?', p.sessionId) : undefined;
     const name = p.name ?? (p.guestId ? this.one('SELECT name FROM guest WHERE id = ?', p.guestId)?.name : undefined);
     const until = p.expires ?? p.until;
-    const items =
-      o.guest_id && p.sessionId
+    // Released items (organizer digest): "Dessert (now open), Wine".
+    const released = Array.isArray(p.released)
+      ? (p.released as { name: string; open: boolean }[]).map((r) => (r.open ? `${r.name} (${messages[lang].nowOpen})` : r.name)).join(', ')
+      : '';
+    const items = released ||
+      (o.guest_id && p.sessionId
         ? this.all(
             'SELECT i.name FROM bring_claim c JOIN bring_item i ON i.id = c.item_id WHERE c.guest_id = ? AND i.session_id = ? ORDER BY i.pos',
             o.guest_id,
@@ -295,7 +299,7 @@ export class Notifier {
           )
             .map((r) => r.name)
             .join(', ')
-        : '';
+        : '');
     return {
       items,
       series: o.title,

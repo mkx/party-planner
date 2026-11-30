@@ -17,7 +17,7 @@ const KINDS = [
   'test',
 ] as const;
 export type Kind = (typeof KINDS)[number];
-type Dict = Record<Kind, Text> & { lines: Record<string, string>; more: string; digestTitle: string };
+type Dict = Record<Kind, Text> & { lines: Record<string, string>; more: string; digestTitle: string; nowOpen: string };
 export const isKind = (k: string): k is Kind => (KINDS as readonly string[]).includes(k);
 
 const en: Dict = {
@@ -35,6 +35,7 @@ const en: Dict = {
   test: { title: 'Party Planner', body: 'Test notification – it works! 🎉' },
   digestTitle: '{series}: {n} updates',
   more: '… and {n} more',
+  nowOpen: 'now open',
   lines: {
     guest_joined: '{name} joined',
     preferences_changed: '{name} updated their preferences',
@@ -44,6 +45,7 @@ const en: Dict = {
     offer_declined: '{name} declined {date}',
     offer_expired: '{name} let the offer for {date} expire',
     guest_left: '{name} left',
+    items_released: '{name} no longer brings {items} on {date}',
   },
 };
 
@@ -62,6 +64,7 @@ const de: Dict = {
   test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeiten',
   more: '… und {n} weitere',
+  nowOpen: 'jetzt offen',
   lines: {
     guest_joined: '{name} hat sich angemeldet',
     preferences_changed: '{name} hat die Wünsche geändert',
@@ -71,6 +74,7 @@ const de: Dict = {
     offer_declined: '{name} hat {date} abgelehnt',
     offer_expired: '{name} hat das Angebot für {date} verfallen lassen',
     guest_left: '{name} ist ausgetreten',
+    items_released: '{name} bringt am {date} nicht mehr mit: {items}',
   },
 };
 
@@ -89,6 +93,7 @@ const gsw: Dict = {
   test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeite',
   more: '… und {n} witeri',
+  nowOpen: 'jetzt offe',
   lines: {
     guest_joined: '{name} hät sich aagmäldet',
     preferences_changed: '{name} hät d Wünsch gänderet',
@@ -98,6 +103,7 @@ const gsw: Dict = {
     offer_declined: '{name} hät {date} abgläh',
     offer_expired: '{name} hät s Aagebot für {date} verfalle laa',
     guest_left: '{name} isch uusträte',
+    items_released: '{name} bringt am {date} nüme mit: {items}',
   },
 };
 
@@ -116,6 +122,7 @@ const fr: Dict = {
   test: { title: 'Party Planner', body: 'Notification de test – ça marche ! 🎉' },
   digestTitle: '{series} : {n} nouveautés',
   more: '… et {n} de plus',
+  nowOpen: 'désormais ouvert',
   lines: {
     guest_joined: '{name} s’est inscrit·e',
     preferences_changed: '{name} a modifié ses préférences',
@@ -125,6 +132,7 @@ const fr: Dict = {
     offer_declined: '{name} a refusé {date}',
     offer_expired: '{name} a laissé expirer l’offre pour {date}',
     guest_left: '{name} est parti·e',
+    items_released: '{name} n’apporte plus {items} le {date}',
   },
 };
 
@@ -143,6 +151,7 @@ const it: Dict = {
   test: { title: 'Party Planner', body: 'Notifica di prova – funziona! 🎉' },
   digestTitle: '{series}: {n} novità',
   more: '… e altre {n}',
+  nowOpen: 'ora aperto',
   lines: {
     guest_joined: '{name} si è iscritto/a',
     preferences_changed: '{name} ha modificato le preferenze',
@@ -152,6 +161,7 @@ const it: Dict = {
     offer_declined: '{name} ha rifiutato {date}',
     offer_expired: '{name} ha lasciato scadere l’offerta per {date}',
     guest_left: '{name} è uscito/a',
+    items_released: '{name} non porta più {items} il {date}',
   },
 };
 

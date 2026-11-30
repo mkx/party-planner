@@ -28,12 +28,33 @@ export function copyTemplateInto(db: DB, seriesId: string, sessionId: string, no
     );
 }
 
-/** A guest no longer comes to a session: release what they claimed there. */
-export function dropClaims(db: DB, guestId: string, sessionId: string): void {
-  db.prepare('DELETE FROM bring_claim WHERE guest_id = ? AND item_id IN (SELECT id FROM bring_item WHERE session_id = ?)').run(
-    guestId,
-    sessionId,
+/**
+ * Release a guest's claims (all items of a session, or one item) and tell the organizers
+ * in their digest which items that affects and which are now open.
+ */
+function release(db: DB, guestId: string, sessionId: string, now: string, itemId?: string): void {
+  const rows = db
+    .prepare(
+      `SELECT i.id, i.name, x.series_id FROM bring_claim c JOIN bring_item i ON i.id = c.item_id JOIN session x ON x.id = i.session_id
+       WHERE c.guest_id = ? AND i.session_id = ? ${itemId ? 'AND i.id = ?' : ''} ORDER BY i.pos`,
+    )
+    .all(...([guestId, sessionId, ...(itemId ? [itemId] : [])] as string[])) as Row[];
+  if (!rows.length) return;
+  for (const r of rows) db.prepare('DELETE FROM bring_claim WHERE item_id = ? AND guest_id = ?').run(r.id, guestId);
+  const released = rows.map((r) => ({
+    name: r.name as string,
+    open: !db.prepare('SELECT 1 FROM bring_claim WHERE item_id = ?').get(r.id),
+  }));
+  db.prepare("INSERT INTO outbox (series_id, recipient, kind, payload, created_at) VALUES (?, 'organizers', 'items_released', ?, ?)").run(
+    rows[0]!.series_id,
+    JSON.stringify({ guestId, sessionId, released }),
+    now,
   );
+}
+
+/** A guest no longer comes to a session: release what they claimed there. */
+export function dropClaims(db: DB, guestId: string, sessionId: string, now = new Date().toISOString()): void {
+  release(db, guestId, sessionId, now);
 }
 
 export class BringService {
@@ -175,9 +196,13 @@ export class BringService {
     });
   }
 
-  unclaim(seriesId: string, itemId: string, guestId: string): void {
-    this.item(itemId, seriesId);
-    this.run('DELETE FROM bring_claim WHERE item_id = ? AND guest_id = ?', itemId, guestId);
+  /** `byGuest`: the guest released it themselves → organizers hear about it in their digest. */
+  unclaim(seriesId: string, itemId: string, guestId: string, byGuest = false): void {
+    tx(this.db, () => {
+      const it = this.item(itemId, seriesId);
+      if (byGuest) release(this.db, guestId, it.session_id, this.now(), itemId);
+      else this.run('DELETE FROM bring_claim WHERE item_id = ? AND guest_id = ?', itemId, guestId);
+    });
   }
 
   // ───────────── views ─────────────

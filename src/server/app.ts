@@ -214,7 +214,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       return { ok: true };
     });
     g.delete('/items/:iid/claim', async (req) => {
-      svc.bring.unclaim(me(req).series_id, params(req).iid!, me(req).id);
+      svc.bring.unclaim(me(req).series_id, params(req).iid!, me(req).id, true);
       return { ok: true };
     });
     g.delete('/items/:iid', async (req) => {
