@@ -1,0 +1,79 @@
+# Party Planner — Plan
+
+## Concept
+A **series** is one kind of event run as several **sessions** with limited seats
+(default 6). Guests rank sessions; a fair allocation hands out seats; afterwards
+guests book free seats and confirm waitlist offers. A one-off party is a series
+with one session and no cap.
+
+## Hosting & access
+- One `app` container (Node 22 / TypeScript, built-in SQLite), behind the
+  existing **Traefik** (labels, placeholders in `.env`), no published port.
+- **Owner**: traefik-forward-auth on `/new`, `/admin/*`, `/api/admin/*`;
+  `X-Forwarded-User` must equal `OWNER_EMAIL`. Only the owner creates series.
+- **Co-hosts**: secret link per series `/h/<secret>` (bypasses OAuth); manage
+  that series only.
+- **Guests**: join link `/e/<series>#<join-secret>` → private link
+  `/g/<guest-secret>`. Public routers strip `X-Forwarded-User`.
+- Secrets: 128-bit random, stored hashed. Join link can be regenerated.
+
+## Guests
+- Self sign-up with a name, or **added manually by an organizer**:
+  - reserved seats (placed before allocation), and/or
+  - preferences entered by the organizer.
+  - Offers for manual guests go to organizers; organizer can share the
+    guest's private link to hand the entry over.
+- **Ranking**: guest orders the sessions they can attend; an
+  **"only if needed" divider** splits really-want (above) from would-accept
+  (below). Unranked = can't come. Plus desired number of sessions (≤ series max).
+- Optional soft wish: "I'd like to be with X".
+- Everything (rankings, counts) visible live to all guests.
+
+## Allocation (at preference deadline)
+1. Reserved seats first.
+2. Rounds: in round n every guest wanting ≥ n sessions tries to get one more.
+   Within a round: deferred acceptance — guests propose down their ranking
+   (above-divider first); a full session keeps candidates by priority:
+   fewer seats so far → above-divider → higher rank → soft wish met → seeded random.
+3. Sessions below minimum-to-run are dropped one by one (weakest first) and
+   allocation re-runs.
+4. Unplaced wishes → waitlists of ranked sessions, in the same priority order.
+5. Organizer reviews (move people, re-run with new seed, restore session),
+   then publishes.
+
+## Open phase
+- Guests book free seats (≤ max), join waitlists, leave sessions.
+- Freed seat → **offer** to first waitlisted guest, must be confirmed:
+  24h window, if session < 48h away: half the remaining time, min 2h.
+  Decline → off that waitlist; no answer → back of the waitlist.
+  Skip guests who reached their max. Organizers can assign directly.
+- Late guests can join; organizers can add sessions anytime.
+
+## Notifications (web push only, PWA)
+- Organizers: sign-ups/ranking changes (bundled), allocation ready,
+  cancellations, offers for manual guests, expired offers.
+- Guests: deadline reminder (~2 days), published line-up, seat offer
+  (+ reminder 2h before expiry), session cancelled, day-before reminder + .ics.
+
+## Languages
+English, German (Swiss conventions), Swiss German (dialect), French, Italian.
+Mobile first.
+
+## Retention
+All data deleted 90 days after the series' last session.
+
+## Later
+- **Simplified flow** (per-series default set by organizer, guests can expand):
+  e.g. first-come-first-served mode without a preference round, one-screen
+  setup with defaults. Design now: all settings have defaults, series has a
+  `mode` field, domain logic separate from UI.
+- Phase 2: planning the event itself (who brings what, tasks, costs).
+
+## Build order
+1. Data model + allocation logic with tests  ✓
+   (+ SQLite schema, series service, waitlist offers, outbox for notifications)
+2. API  ← next
+3. Owner / co-host / guest pages
+4. i18n
+5. Push + scheduler (deadline, offers, reminders, retention)
+6. Docker Compose with Traefik labels + deploy guide
