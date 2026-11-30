@@ -1,5 +1,9 @@
-# Party Planner behind an existing Traefik with traefik-forward-auth.
+# Party Planner behind an existing Traefik (v2 or v3) with traefik-forward-auth.
 # All names come from .env (see .env.example).
+# TLS is expected to be configured on the entrypoint (like your other services).
+# If your entrypoint does not terminate TLS itself, add per router:
+#   - traefik.http.routers.party.tls.certresolver=<resolver>
+#   - traefik.http.routers.party-admin.tls.certresolver=<resolver>
 services:
   party:
     build: .
@@ -33,18 +37,14 @@ services:
       # /_oauth is the login callback of traefik-forward-auth (default "overlay" mode).
       - traefik.http.routers.party-admin.rule=Host(`${PARTY_HOST}`) && (PathPrefix(`/admin`) || PathPrefix(`/api/admin`) || PathPrefix(`/_oauth`))
       - traefik.http.routers.party-admin.priority=100
-      - traefik.http.routers.party-admin.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.party-admin.tls=true
-      - traefik.http.routers.party-admin.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
-      - traefik.http.routers.party-admin.middlewares=party-strip-user,${TRAEFIK_AUTH_MIDDLEWARE:-oauth@docker}
+      - traefik.http.routers.party-admin.entrypoints=${TRAEFIK_ENTRYPOINT:-https}
+      - traefik.http.routers.party-admin.middlewares=party-strip-user,${TRAEFIK_AUTH_MIDDLEWARE:-traefik-forward-auth@docker}
       - traefik.http.routers.party-admin.service=party
 
       # Everything else is public (guests, co-hosts, join links, static files).
       - traefik.http.routers.party.rule=Host(`${PARTY_HOST}`)
       - traefik.http.routers.party.priority=10
-      - traefik.http.routers.party.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.party.tls=true
-      - traefik.http.routers.party.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.routers.party.entrypoints=${TRAEFIK_ENTRYPOINT:-https}
       - traefik.http.routers.party.middlewares=party-strip-user
       - traefik.http.routers.party.service=party
 

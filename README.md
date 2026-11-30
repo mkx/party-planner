@@ -23,27 +23,40 @@ for them and answer offers on their behalf, and give co-hosts their own link.
 
 ## Deploy (Docker + Traefik + traefik-forward-auth)
 
-Requirements: Docker with Compose, a running Traefik v3 with a certificate
-resolver, and [traefik-forward-auth](https://github.com/thomseddon/traefik-forward-auth)
-(or a compatible ForwardAuth service) as a Traefik middleware.
+Requirements: Docker with Compose, a running Traefik (v2.x or v3.x, both
+tested) with TLS on its HTTPS entrypoint, and
+[traefik-forward-auth](https://github.com/thomseddon/traefik-forward-auth)
+as a Traefik middleware.
+
+The compose file uses the same label style as your other services, e.g.
+
+```yaml
+- "traefik.http.routers.mealie.entrypoints=https"
+- "traefik.http.routers.mealie.middlewares=traefik-forward-auth@docker"
+```
+
+and adds no TLS labels: TLS comes from the `https` entrypoint. If your
+entrypoint does not terminate TLS itself, see the comment at the top of
+`docker-compose.yml`.
 
 ### 1. Check your forward-auth middleware
 
 The organizer area relies on the middleware passing your email in the
-`X-Forwarded-User` header. Your middleware definition must contain:
+`X-Forwarded-User` header. Where the `traefik-forward-auth` middleware is
+defined (usually labels on the traefik-forward-auth container), it must
+contain `authResponseHeaders`:
 
 ```yaml
-# e.g. as labels on the traefik-forward-auth container
-- traefik.http.middlewares.oauth.forwardauth.address=http://traefik-forward-auth:4181
-- traefik.http.middlewares.oauth.forwardauth.authResponseHeaders=X-Forwarded-User
+- "traefik.http.middlewares.traefik-forward-auth.forwardauth.address=http://traefik-forward-auth:4181"
+- "traefik.http.middlewares.traefik-forward-auth.forwardauth.authResponseHeaders=X-Forwarded-User"
 ```
 
-Without `authResponseHeaders` the app never learns who you are and the
-organizer area answers “forbidden”.
+Without it the app never learns who you are and the organizer area answers
+“forbidden”.
 
 If traefik-forward-auth runs in its default mode, its login callback is
 `/_oauth` on the same host; the compose file already routes that path through
-the middleware. In *auth host* mode, nothing extra is needed.
+the middleware. In *auth host* mode (`AUTH_HOST`), nothing extra is needed.
 
 ### 2. Configure
 
@@ -57,13 +70,19 @@ Edit `.env`:
 
 | Variable | Meaning |
 |---|---|
-| `PARTY_HOST` | Hostname, e.g. `party.example.ch` (DNS must point to your server) |
-| `TRAEFIK_NETWORK` | Docker network Traefik uses (must exist already) |
-| `TRAEFIK_ENTRYPOINT` | HTTPS entrypoint name, e.g. `websecure` |
-| `TRAEFIK_CERTRESOLVER` | Your certificate resolver, e.g. `letsencrypt` |
-| `TRAEFIK_AUTH_MIDDLEWARE` | Your forward-auth middleware, e.g. `oauth@docker` or `forward-auth@file` |
+| `PARTY_HOST` | Hostname, e.g. `party.mkrx.de` (DNS must point to your server) |
+| `TRAEFIK_NETWORK` | Docker network shared with Traefik (must exist). Find it with `docker inspect <traefik container> --format '{{json .NetworkSettings.Networks}}'` |
+| `TRAEFIK_ENTRYPOINT` | HTTPS entrypoint, default `https` |
+| `TRAEFIK_AUTH_MIDDLEWARE` | Forward-auth middleware, default `traefik-forward-auth@docker` |
 | `OWNER_EMAIL` | The email forward-auth reports for you — the only organizer |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Push notification keys (next step) |
+
+**Several domains** (like `Host(`a`, `b`)` on your other services): use one
+domain per event link you share. Personal links and notification settings are
+stored per domain on each phone, so mixing domains for the same guests means
+they'd set things up twice. If you still want more, change both `rule=` lines
+in `docker-compose.yml`, e.g. `(Host(`party.mkrx.de`) || Host(`fest.mkrx.de`))`
+— this form works on Traefik v2 and v3.
 
 ### 3. Create push notification keys (once)
 
