@@ -2,6 +2,7 @@ import { html, useState } from '../lib.js';
 import { t, getLang } from '../i18n.js';
 import { api, guestApi } from '../api.js';
 import { DateChoice } from './guest.js';
+import { Composition } from '../art.js';
 import { Layout, Loading, ErrorBox, StatusBadge, useData, sessionLabel, linkFor } from '../components.js';
 import { rememberLink, savedLinks } from '../store.js';
 import { fmtDateTime } from '../time.js';
@@ -41,7 +42,7 @@ export function Join({ seriesId, secret, onLang }) {
   const pickDate = series.status === 'preferences' && pickable.length > 0;
 
   return html`
-    <${Layout} title=${series.title} onLang=${onLang}>
+    <${Layout} title=${series.title} onLang=${onLang} art=${html`<${Composition} seed=${series.id} />`}>
       <p><${StatusBadge} status=${series.status} /></p>
       ${series.description && html`<p class="description">${series.description}</p>`}
       <p class="muted">${t('join.facts', { capacity: series.capacity, max: series.maxPerGuest, guests: guestCount })}</p>

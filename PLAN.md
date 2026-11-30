@@ -104,6 +104,14 @@ with one session and no cap.
   Fri 5 Feb" when a guest releases items ("Not me after all" or giving up
   the seat). Organizers' own changes are not reported back.
 
+## Design
+- After Sophie Taeuber-Arp: warm paper background, ink, red as main color,
+  cobalt / ochre / sage as accents; flat shapes, small radius, offset
+  ochre shadow on the chosen date; matching dark palette.
+- Logo: grid of squares and circles (header, app icon, notifications).
+- Every event gets its own shape composition, generated from its id:
+  large on the sign-up page, as a slim strip on the guest page.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.

@@ -1,19 +1,21 @@
 import { html, useState, useEffect, useCallback } from './lib.js';
 import { t, LANGS, getLang, errorText } from './i18n.js';
 import { fmtRange } from './time.js';
+import { Logo } from './art.js';
 import { pushState, enablePush, disablePush, sendTestPush } from './push.js';
 
 // ───────────────────────── layout ─────────────────────────
 
-export function Layout({ title, onLang, children }) {
+export function Layout({ title, onLang, children, art }) {
   return html`
     <header class="top">
-      <a class="brand" href="/">🎉 ${t('app.name')}</a>
+      <a class="brand" href="/"><${Logo} /> ${t('app.name')}</a>
       <select class="lang" aria-label=${t('lang.label')} value=${getLang()} onChange=${(e) => onLang(e.target.value)}>
         ${LANGS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
       </select>
     </header>
     <main>
+      ${art}
       ${title && html`<h1>${title}</h1>`}
       ${children}
     </main>
