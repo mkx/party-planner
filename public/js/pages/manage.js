@@ -430,7 +430,7 @@ function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
 function Settings({ view, call, d }) {
   const s = view.series;
   const dl = s.deadline ? isoToZurich(s.deadline) : { date: '', time: '20:00' };
-  const [f, setF] = useState({ ...s, dDate: dl.date, dTime: dl.time });
+  const [f, setF] = useState({ ...s, dDate: dl.date, dTime: dl.time, locationAddress: view.location?.address ?? '', locationNotes: view.location?.notes ?? '' });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = async (e) => {
     e.preventDefault();
@@ -443,6 +443,8 @@ function Settings({ view, call, d }) {
         maxPerGuest: Number(f.maxPerGuest),
         offerHours: Number(f.offerHours),
         deadline: f.dDate ? zurichToIso(f.dDate, f.dTime || '20:00') : null,
+        locationAddress: f.locationAddress,
+        locationNotes: f.locationNotes,
       }),
     );
   };
@@ -462,6 +464,10 @@ function Settings({ view, call, d }) {
           <label>${t('settings.offerHours')}<input type="number" min="1" max="168" value=${f.offerHours} onInput=${set('offerHours')} /></label>
         </div>
         <p class="muted small">${t('settings.hint')}</p>
+        <h3>📍 ${t('settings.location')}</h3>
+        <label>${t('settings.locationAddress')}<textarea rows="2" maxlength="300" value=${f.locationAddress} onInput=${set('locationAddress')} /></label>
+        <label>${t('settings.locationNotes')}<textarea rows="3" maxlength="1000" placeholder=${t('settings.locationNotesPlaceholder')} value=${f.locationNotes} onInput=${set('locationNotes')} /></label>
+        <p class="muted small">${t('settings.locationHint')}</p>
         <button type="submit" disabled=${d.busy}>${t('common.save')}</button>
       </form>
     <//>

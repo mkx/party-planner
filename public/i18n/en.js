@@ -334,4 +334,11 @@ export default {
   'print.plusOne': "You may bring one person.",
   'beta.label': "Beta – what does that mean?",
   'beta.text': "This app is new – things may still change. Something not working? Tell the organizers.",
+  'settings.location': "Location",
+  'settings.locationAddress': "Address",
+  'settings.locationNotes': "Arrival notes",
+  'settings.locationNotesPlaceholder': "e.g. 3rd floor, ring “Krax”, parking behind the house",
+  'settings.locationHint': "Only guests with a confirmed seat see this – on their page and in the calendar entry. If you change it later, they are notified.",
+  'loc.title': "Where",
+  'loc.map': "Open in maps",
 };

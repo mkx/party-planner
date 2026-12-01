@@ -17,6 +17,9 @@ export interface SeriesSettings {
   maxPerGuest?: number;
   deadline?: string | null;
   offerHours?: number;
+  /** Party location: only revealed to guests with a confirmed seat. */
+  locationAddress?: string;
+  locationNotes?: string;
 }
 
 export interface Preferences {
@@ -111,18 +114,53 @@ export class SeriesService {
   }
 
   updateSeries(id: string, input: Partial<SeriesSettings>): void {
-    const s = this.series(id);
-    this.run(
-      `UPDATE series SET title=?, description=?, capacity=?, min_to_run=?, max_per_guest=?, deadline=?, offer_hours=? WHERE id=?`,
-      input.title ?? s.title,
-      input.description ?? s.description,
-      input.capacity ?? s.capacity,
-      input.minToRun ?? s.min_to_run,
-      input.maxPerGuest ?? s.max_per_guest,
-      input.deadline === undefined ? s.deadline : input.deadline,
-      input.offerHours ?? s.offer_hours,
-      id,
-    );
+    tx(this.db, () => {
+      const s = this.series(id);
+      const address = input.locationAddress === undefined ? s.location_address : input.locationAddress.trim();
+      const notes = input.locationNotes === undefined ? s.location_notes : input.locationNotes.trim();
+      this.run(
+        `UPDATE series SET title=?, description=?, capacity=?, min_to_run=?, max_per_guest=?, deadline=?, offer_hours=?,
+           location_address=?, location_notes=? WHERE id=?`,
+        input.title ?? s.title,
+        input.description ?? s.description,
+        input.capacity ?? s.capacity,
+        input.minToRun ?? s.min_to_run,
+        input.maxPerGuest ?? s.max_per_guest,
+        input.deadline === undefined ? s.deadline : input.deadline,
+        input.offerHours ?? s.offer_hours,
+        address,
+        notes,
+        id,
+      );
+      // Guests who could already see the old location are told it changed (not the address itself).
+      if (s.location_address && (address !== s.location_address || notes !== s.location_notes))
+        for (const g of this.locationRecipients(id)) this.notifyGuest(id, g, 'location_changed', {});
+    });
+  }
+
+  /** Guests allowed to see the location: a confirmed seat on a date that is still ahead. */
+  private locationRecipients(seriesId: string): string[] {
+    return this.all(
+      `SELECT DISTINCT st.guest_id FROM seat st JOIN session x ON x.id = st.session_id
+       WHERE x.series_id = ? AND x.status = 'planned' AND st.state = 'confirmed' AND x.ends_at > ?`,
+      seriesId,
+      this.now(),
+    ).map((r) => r.guest_id as string);
+  }
+
+  /** The party location for this guest, or null if they may not see it (yet). */
+  locationFor(guestId: string): { address: string; notes: string } | null {
+    const g = this.guest(guestId);
+    const s = this.series(g.series_id);
+    if (!s.location_address && !s.location_notes) return null;
+    if (!this.locationRecipients(s.id).includes(guestId)) return null;
+    return { address: s.location_address, notes: s.location_notes };
+  }
+
+  /** Organizers always see it. */
+  location(seriesId: string): { address: string; notes: string } {
+    const s = this.series(seriesId);
+    return { address: s.location_address, notes: s.location_notes };
   }
 
   listSeries(): Row[] {

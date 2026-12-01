@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS series (
                 CHECK (status IN ('preferences', 'review', 'open', 'finished')),
   join_secret   TEXT NOT NULL, -- shareable link secret, kept readable so organizers can re-copy it
   join_plus_secret TEXT,       -- second invitation link: guests may bring a +1
+  location_address TEXT NOT NULL DEFAULT '', -- shown only to guests with a confirmed seat
+  location_notes   TEXT NOT NULL DEFAULT '', -- e.g. floor, doorbell, parking
   created_at    TEXT NOT NULL
 );
 

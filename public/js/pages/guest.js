@@ -18,6 +18,7 @@ import {
   linkFor,
   PushCard,
   downloadIcs,
+  LocationBox,
 } from '../components.js';
 import { rememberLink, forgetLink } from '../store.js';
 import { fmtDateTime, fmtRelative } from '../time.js';
@@ -265,13 +266,14 @@ function SessionCard({ s, view, call, d }) {
           ${!seat && free > 0 && !atMax && html`<button disabled=${d.busy} onClick=${() => act(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.book')}</button>`}
           ${!seat && (free <= 0 || atMax) && html`<button class="secondary" disabled=${d.busy} onClick=${() => act(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.joinWaitlist')}</button>`}
  ${seat?.state === 'confirmed' && html`<span class="ok">✓ ${t('seat.confirmed')}</span>
-            <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
+            <button class="secondary small" onClick=${() => downloadIcs(s, view.series, view.location)}>📅 ${t('seat.addCalendar')}</button>
             <${LeaveButton} view=${view} session=${s} call=${call} d=${d} />`}
           ${seat?.state === 'waitlist' && html`<span>${t('seat.waitlist', { pos: seat.position })}</span>
             <button class="secondary" disabled=${d.busy} onClick=${() => act(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leaveWaitlist')}</button>`}
           ${seat?.state === 'offered' && html`<span class="ok">${t('seat.offered')}</span>`}
         </div>
         ${!seat && atMax && html`<p class="muted small">${t('session.atMax')}</p>`}
+        ${seat?.state === 'confirmed' && html`<${LocationBox} location=${view.location} />`}
         <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${seat?.state === 'confirmed'} />
       `}
     </li>
@@ -387,10 +389,11 @@ function SimpleBooking({ view, call, d, onMore }) {
             <span class="date-card-check">✓</span>
             <span class="date-card-label">${sessionLabel(s)}</span>
             <span class="row">
-              <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
+              <button class="secondary small" onClick=${() => downloadIcs(s, view.series, view.location)}>📅 ${t('seat.addCalendar')}</button>
               <${LeaveButton} view=${view} session=${s} call=${call} d=${d} link=${true} />
             </span>
           </div>
+          <${LocationBox} location=${view.location} />
           <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
         )}
         <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
@@ -548,10 +551,11 @@ function CompanionNote({ view, call, d }) {
           <span class="date-card-check">✓</span>
           <span class="date-card-label">${sessionLabel(s)}</span>
           <span class="row">
-            <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
+            <button class="secondary small" onClick=${() => downloadIcs(s, view.series, view.location)}>📅 ${t('seat.addCalendar')}</button>
             <${LeaveButton} view=${view} session=${s} call=${call} d=${d} link=${true} />
           </span>
         </div>
+        <${LocationBox} location=${view.location} />
         <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
       )}`}
   </div>`;

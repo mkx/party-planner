@@ -335,4 +335,11 @@ export default {
   'print.plusOne': "Du darfst eine Person mitbringen.",
   'beta.label': "Beta – was heisst das?",
   'beta.text': "Diese App ist neu – manches kann sich noch ändern. Funktioniert etwas nicht? Sag es der Organisation.",
+  'settings.location': "Ort",
+  'settings.locationAddress': "Adresse",
+  'settings.locationNotes': "Hinweise zur Anreise",
+  'settings.locationNotesPlaceholder': "z. B. 3. Stock, bei «Krax» klingeln, Parkplatz hinter dem Haus",
+  'settings.locationHint': "Nur Gäste mit bestätigtem Platz sehen das – auf ihrer Seite und im Kalendereintrag. Änderst du es später, werden sie benachrichtigt.",
+  'loc.title': "Wo",
+  'loc.map': "In Karten öffnen",
 };

@@ -26,6 +26,8 @@ function migrate(db: DB): void {
   addColumn('guest', 'plus_one', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('guest', 'companion_of', 'TEXT REFERENCES guest(id) ON DELETE CASCADE');
   addColumn('guest', 'alone_ok', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('series', 'location_address', "TEXT NOT NULL DEFAULT ''");
+  addColumn('series', 'location_notes', "TEXT NOT NULL DEFAULT ''");
 }
 
 /** Run fn inside a transaction (re-entrant: nested calls join the outer one). */

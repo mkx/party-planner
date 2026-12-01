@@ -334,4 +334,11 @@ export default {
   'print.plusOne': "Puoi portare una persona.",
   'beta.label': "Beta – cosa significa?",
   'beta.text': "Questa app è nuova – alcune cose possono ancora cambiare. Qualcosa non funziona? Dillo all’organizzazione.",
+  'settings.location': "Luogo",
+  'settings.locationAddress': "Indirizzo",
+  'settings.locationNotes': "Indicazioni per arrivare",
+  'settings.locationNotesPlaceholder': "p. es. 3° piano, suonare «Krax», parcheggio dietro la casa",
+  'settings.locationHint': "Lo vedono solo gli ospiti con un posto confermato – sulla loro pagina e nella voce di calendario. Se lo cambi più tardi, vengono avvisati.",
+  'loc.title': "Dove",
+  'loc.map': "Apri nelle mappe",
 };

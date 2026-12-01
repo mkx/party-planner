@@ -334,4 +334,11 @@ export default {
   'print.plusOne': "Tu peux venir accompagné·e d’une personne.",
   'beta.label': "Bêta – qu’est-ce que ça veut dire ?",
   'beta.text': "Cette app est nouvelle – certaines choses peuvent encore changer. Quelque chose ne marche pas ? Dis-le à l’organisation.",
+  'settings.location': "Lieu",
+  'settings.locationAddress': "Adresse",
+  'settings.locationNotes': "Indications d’accès",
+  'settings.locationNotesPlaceholder': "p. ex. 3e étage, sonner chez « Krax », parking derrière la maison",
+  'settings.locationHint': "Seules les personnes avec une place confirmée le voient – sur leur page et dans l’entrée de calendrier. Si tu le modifies plus tard, elles sont averties.",
+  'loc.title': "Où",
+  'loc.map': "Ouvrir dans Plans",
 };

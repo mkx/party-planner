@@ -335,4 +335,11 @@ export default {
   'print.plusOne': "Du törfsch e Person mitbringe.",
   'beta.label': "Beta – was heisst das?",
   'beta.text': "Die App isch neu – mängs cha sich no ändere. Gaht öppis nöd? Säg s de Organisation.",
+  'settings.location': "Ort",
+  'settings.locationAddress': "Adrässe",
+  'settings.locationNotes': "Hiwiis zur Aareis",
+  'settings.locationNotesPlaceholder': "z. B. 3. Stock, bi «Krax» lüüte, Parkplatz hinder em Huus",
+  'settings.locationHint': "Nur Gescht mit bestätigtem Platz gsehnd das – uf ihrer Siite und im Kaländeriitrag. Wänn d s spöter änderisch, überchömed si e Nachricht.",
+  'loc.title': "Wo",
+  'loc.map': "I de Charte uftue",
 };

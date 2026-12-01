@@ -380,8 +380,24 @@ export function PushCard({ call, lang, prominent = false, hint }) {
 const icsDate = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const icsText = (s) => String(s ?? '').replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
 
-/** Download an .ics file for one session. */
-export function downloadIcs(session, series) {
+/** Fold long lines as the calendar format expects (75 bytes, continuation starts with a space). */
+function icsFold(line) {
+  const out = [];
+  let cur = '';
+  for (const ch of line) {
+    if (new TextEncoder().encode(cur + ch).length > 74) {
+      out.push(cur);
+      cur = ' ';
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.join('\r\n');
+}
+
+/** Download an .ics file for one session; `location` only for guests allowed to see it. */
+export function downloadIcs(session, series, location) {
+  const description = [series.description, location?.notes].filter(Boolean).join('\n\n');
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -392,14 +408,36 @@ export function downloadIcs(session, series) {
     `DTSTART:${icsDate(session.startsAt)}`,
     `DTEND:${icsDate(session.endsAt)}`,
     `SUMMARY:${icsText(series.title)}`,
-    `DESCRIPTION:${icsText(series.description)}`,
+    `DESCRIPTION:${icsText(description)}`,
+    ...(location?.address ? [`LOCATION:${icsText(location.address.replace(/\s*\n\s*/g, ', '))}`] : []),
     'END:VEVENT',
     'END:VCALENDAR',
-  ].join('\r\n');
+  ]
+    .map(icsFold)
+    .join('\r\n');
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = `${series.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'event'}.ics`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ───────────────────────── party location ─────────────────────────
+
+const isApple = () => /iphone|ipad|ipod|macintosh/i.test(navigator.userAgent);
+
+/** Address, arrival notes and a map link. Only rendered when the server sent a location. */
+export function LocationBox({ location }) {
+  if (!location || (!location.address && !location.notes)) return null;
+  const q = encodeURIComponent(location.address.replace(/\s*\n\s*/g, ', '));
+  const map = isApple() ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+  return html`
+    <div class="location">
+      <strong>📍 ${t('loc.title')}</strong>
+      ${location.address && html`<p class="location-address">${location.address}</p>`}
+      ${location.notes && html`<p class="muted small description">${location.notes}</p>`}
+      ${location.address && html`<a class="button-link secondary small" href=${map} target="_blank" rel="noopener noreferrer">${t('loc.map')}</a>`}
+    </div>
+  `;
 }

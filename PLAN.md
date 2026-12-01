@@ -136,6 +136,17 @@ with one session and no cap.
 - "Print" for invitation links: A5 page with the event's composition,
   title, dates and a large QR code.
 
+## Party location (private until confirmed)
+- Address and arrival notes per event in the settings.
+- Only guests with a confirmed seat on a date that is still ahead get it
+  from the server (published line-up or date fixed early); never on the
+  join page, never for waitlisted guests or open offers.
+- Shown as "📍 Where" under "Your date" with "Open in maps" (Apple Maps on
+  Apple devices, Google Maps elsewhere; nothing sent until tapped), and as
+  LOCATION (+ notes in DESCRIPTION) in the calendar file.
+- Changing it notifies the guests who could see it ("the location has
+  changed"), without the address in the notification.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.

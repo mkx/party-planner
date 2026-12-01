@@ -19,6 +19,7 @@ const KINDS = [
   'date_fixed_waitlist',
   'date_reopened',
   'date_stable',
+  'location_changed',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 type Dict = Record<Kind, Text> & { lines: Record<string, string>; more: string; digestTitle: string; nowOpen: string };
@@ -39,6 +40,7 @@ const en: Dict = {
   date_fixed: { title: '{series}: your date is fixed', body: '{date} – see you there!' },
   date_fixed_waitlist: { title: '{series}: {date} is full', body: 'You’re on the waitlist and will be notified if a seat frees up. Your other dates are still open.' },
   date_reopened: { title: '{series}: {date} is open again', body: 'The line-up for this date will be decided later.' },
+  location_changed: { title: '{series}: the location has changed', body: 'Open your page to see where the party is now.' },
   date_stable: { title: '{series}: {date} is ready to be fixed', body: 'The line-up won’t change anymore – open it to fix this date.' },
   test: { title: 'Party Planner', body: 'Test notification – it works! 🎉' },
   digestTitle: '{series}: {n} updates',
@@ -73,6 +75,7 @@ const de: Dict = {
   date_fixed: { title: '{series}: dein Termin steht fest', body: '{date} – bis dann!' },
   date_fixed_waitlist: { title: '{series}: {date} ist voll', body: 'Du bist auf der Warteliste und wirst benachrichtigt, wenn ein Platz frei wird. Deine anderen Termine sind noch offen.' },
   date_reopened: { title: '{series}: {date} ist wieder offen', body: 'Die Einteilung für diesen Termin wird später entschieden.' },
+  location_changed: { title: '{series}: der Ort hat sich geändert', body: 'Öffne deine Seite, um zu sehen, wo die Party jetzt stattfindet.' },
   date_stable: { title: '{series}: {date} kann fixiert werden', body: 'Die Einteilung ändert sich nicht mehr – öffne sie, um den Termin festzulegen.' },
   test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeiten',
@@ -107,6 +110,7 @@ const gsw: Dict = {
   date_fixed: { title: '{series}: din Termin staht fescht', body: '{date} – bis dänn!' },
   date_fixed_waitlist: { title: '{series}: {date} isch voll', body: 'Du bisch uf de Warteliste und überchunnsch e Nachricht, wänn en Platz frei wird. Dini andere Termin sind no offe.' },
   date_reopened: { title: '{series}: {date} isch wieder offe', body: 'D Iiteilig für dä Termin wird spöter entschiede.' },
+  location_changed: { title: '{series}: de Ort hät gwächslet', body: 'Mach dini Siite uf, zum gseh, wo d Party jetzt isch.' },
   date_stable: { title: '{series}: {date} cha fixiert werde', body: 'D Iiteilig änderet sich nüme – mach si uf, zum de Termin feschtlege.' },
   test: { title: 'Party Planner', body: 'Testbenachrichtigung – es funktioniert! 🎉' },
   digestTitle: '{series}: {n} Neuigkeite',
@@ -141,6 +145,7 @@ const fr: Dict = {
   date_fixed: { title: '{series} : ta date est fixée', body: '{date} – à bientôt !' },
   date_fixed_waitlist: { title: '{series} : {date} est complet', body: 'Tu es sur la liste d’attente et seras averti·e si une place se libère. Tes autres dates restent ouvertes.' },
   date_reopened: { title: '{series} : {date} est de nouveau ouvert', body: 'La répartition pour cette date sera décidée plus tard.' },
+  location_changed: { title: '{series} : le lieu a changé', body: 'Ouvre ta page pour voir où se passe la fête maintenant.' },
   date_stable: { title: '{series} : {date} peut être fixé', body: 'La répartition ne changera plus – ouvre-la pour fixer cette date.' },
   test: { title: 'Party Planner', body: 'Notification de test – ça marche ! 🎉' },
   digestTitle: '{series} : {n} nouveautés',
@@ -175,6 +180,7 @@ const it: Dict = {
   date_fixed: { title: '{series}: la tua data è fissata', body: '{date} – a presto!' },
   date_fixed_waitlist: { title: '{series}: {date} è al completo', body: 'Sei in lista d’attesa e verrai avvisato/a se si libera un posto. Le tue altre date sono ancora aperte.' },
   date_reopened: { title: '{series}: {date} è di nuovo aperta', body: 'La suddivisione per questa data sarà decisa più tardi.' },
+  location_changed: { title: '{series}: il luogo è cambiato', body: 'Apri la tua pagina per vedere dove si fa la festa ora.' },
   date_stable: { title: '{series}: {date} può essere fissata', body: 'La suddivisione non cambierà più – aprila per fissare questa data.' },
   test: { title: 'Party Planner', body: 'Notifica di prova – funziona! 🎉' },
   digestTitle: '{series}: {n} novità',
@@ -224,4 +230,5 @@ export const SILENT_ORGANIZER = new Set([
   'date_fixed_manual',
   'date_fixed_waitlist_manual',
   'date_reopened_manual',
+  'location_changed_manual',
 ]);

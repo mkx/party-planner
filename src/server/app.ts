@@ -280,6 +280,7 @@ function manageRoutes(
     bring: svc.bring.view(seriesOf(req)),
     joinSecret: svc.joinSecret(seriesOf(req)),
     joinPlusSecret: svc.joinPlusSecret(seriesOf(req)),
+    location: svc.location(seriesOf(req)),
     pushDevices: notifier?.guestDeviceCounts(seriesOf(req)) ?? {},
     // Live proposal with stability per date while the preference round runs.
     live: svc.series(seriesOf(req)).status === 'preferences' ? svc.liveLineup(seriesOf(req)) : null,
@@ -469,7 +470,14 @@ function guestView(svc: SeriesService, guestId: string, seriesId: string) {
     if (pos >= 0) return [{ sessionId: s.id, state: 'waitlist', position: pos + 1 }];
     return [];
   });
-  return { ...v, bring: svc.bring.view(seriesId), me: { ...me, lang: svc.guestLang(guestId), seats }, messages: svc.guestMessages(guestId) };
+  return {
+    ...v,
+    bring: svc.bring.view(seriesId),
+    me: { ...me, lang: svc.guestLang(guestId), seats },
+    messages: svc.guestMessages(guestId),
+    // Only for guests with a confirmed seat; never part of the shared view or the join page.
+    location: svc.locationFor(guestId),
+  };
 }
 
 // ───────────────────────── schema helpers ─────────────────────────
@@ -522,6 +530,8 @@ function seriesSettingsSchema(create: boolean) {
       maxPerGuest: { type: 'integer', minimum: 1, maximum: 100 },
       deadline: { type: ['string', 'null'], format: 'date-time' },
       offerHours: { type: 'integer', minimum: 1, maximum: 168 },
+      locationAddress: { type: 'string', maxLength: 300 },
+      locationNotes: { type: 'string', maxLength: 1000 },
     },
     create ? ['title'] : [],
   );
@@ -529,7 +539,8 @@ function seriesSettingsSchema(create: boolean) {
 
 function toSettings(b: Body) {
   const out: Record<string, unknown> = {};
-  for (const k of ['title', 'description', 'capacity', 'minToRun', 'maxPerGuest', 'offerHours']) if (b[k] !== undefined) out[k] = b[k];
+  for (const k of ['title', 'description', 'capacity', 'minToRun', 'maxPerGuest', 'offerHours', 'locationAddress', 'locationNotes'])
+    if (b[k] !== undefined) out[k] = b[k];
   if (b.deadline !== undefined) out.deadline = b.deadline === null ? null : new Date(b.deadline).toISOString();
   return out;
 }
