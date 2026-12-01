@@ -1,0 +1,33 @@
+# Dependabot: keeps npm packages and the Docker base image up to date.
+# Security fixes are proposed as soon as an alert exists (needs "Dependabot alerts"
+# and "Dependabot security updates" switched on under Settings → Code security).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    open-pull-requests-limit: 5
+    groups:
+      # Patches and minor versions together in one pull request; majors separately.
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    ignore:
+      # Node major versions (22 → 24 …) stay a deliberate decision.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: docker
