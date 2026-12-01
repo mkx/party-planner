@@ -147,6 +147,16 @@ with one session and no cap.
 - Changing it notifies the guests who could see it ("the location has
   changed"), without the address in the notification.
 
+## Organizer calendar feed
+- iCal subscription for Google/Apple Calendar: every date of every event
+  with its state – tentative ("? Fondue · 3 interested"), confirmed
+  ("Fondue · 5/6", guests, offers, waitlist, bring list) or cancelled –
+  plus the location and a link to the organizer page.
+- Calendar apps can't log in via OAuth, so the feed has its own secret
+  URL (/cal/<secret>.ics, public router); the app masks it in its log;
+  "create new address" invalidates the old one. Language per URL.
+- Refresh is up to the calendar app (Google: hours, up to a day).
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.

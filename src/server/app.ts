@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { DomainError, SeriesService } from '../domain/service.ts';
 import { frontend } from './frontend.ts';
+import { organizerFeed } from '../domain/calendar.ts';
 import type { Notifier, Target } from '../notify/notifier.ts';
 
 export interface AppOptions {
@@ -23,6 +24,9 @@ const LANGS = ['en', 'de', 'gsw', 'fr', 'it'];
 /** Header the frontend sends on every write. Forces a CORS preflight, which blocks cross-site forms (CSRF). */
 export const CSRF_HEADER = 'x-party-planner';
 
+/** Request URL as logged: the calendar feed secret is replaced by ***. */
+export const maskUrl = (url: string) => url.replace(/^\/cal\/[^/?]+/, '/cal/***');
+
 type Body = Record<string, any>;
 const body = (req: FastifyRequest) => (req.body ?? {}) as Body;
 const params = (req: FastifyRequest) => req.params as Record<string, string>;
@@ -30,7 +34,10 @@ const params = (req: FastifyRequest) => req.params as Record<string, string>;
 export function buildApp(opts: AppOptions): FastifyInstance {
   const { svc } = opts;
   const app = Fastify({
-    logger: opts.logger ?? false,
+    // The calendar feed carries its secret in the path (calendar apps can't send headers): mask it in logs.
+    logger: opts.logger
+      ? { serializers: { req: (r: any) => ({ method: r.method, url: maskUrl(String(r.url)), remoteAddress: r.ip }) } }
+      : false,
     bodyLimit: 64 * 1024,
     trustProxy: true,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
@@ -53,6 +60,20 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   });
 
   app.get('/healthz', async () => ({ ok: true }));
+
+  // Organizer calendar feed for Google/Apple Calendar: public URL with a secret, all dates with their state.
+  app.get('/cal/:file', async (req, reply) => {
+    const file = params(req).file ?? '';
+    const token = file.endsWith('.ics') ? file.slice(0, -4) : file;
+    if (!svc.checkCalendarToken(token)) return reply.code(404).send({ error: 'not_found' });
+    const lang = String((req.query as Record<string, string>).lang ?? 'en');
+    const baseUrl = `${req.protocol}://${req.host}`;
+    return reply
+      .type('text/calendar; charset=utf-8')
+      .header('cache-control', 'no-cache')
+      .header('content-disposition', 'inline; filename="party-planner.ics"')
+      .send(organizerFeed(svc, { lang, baseUrl }));
+  });
 
   // API answers must never come from a browser cache (iOS Safari can be eager).
   app.addHook('onSend', async (req, reply) => {
@@ -106,6 +127,9 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     owner.get('/series', async () => ({ series: svc.listSeries() }));
 
     pushRoutes(owner, () => ({ owner: true }), () => '/admin');
+
+    owner.get('/calendar', async () => ({ token: svc.calendarToken() }));
+    owner.post('/calendar/regenerate', async () => ({ token: svc.regenerateCalendarToken() }));
 
     owner.post('/series', { schema: { body: seriesSettingsSchema(true) } }, async (req, reply) => {
       const b = body(req);

@@ -163,6 +163,35 @@ export class SeriesService {
     return { address: s.location_address, notes: s.location_notes };
   }
 
+  /** All dates of a series, including cancelled and dropped ones (for the organizer calendar). */
+  allSessions(seriesId: string): Row[] {
+    return this.all('SELECT * FROM session WHERE series_id = ? ORDER BY starts_at', seriesId);
+  }
+
+  // ───────────────────────── organizer calendar feed ─────────────────────────
+
+  private setting(key: string): string | undefined {
+    return this.one('SELECT value FROM app_setting WHERE key = ?', key)?.value;
+  }
+
+  /** Secret of the organizer's calendar feed (created on first use). */
+  calendarToken(): string {
+    const t = this.setting('calendar_token');
+    if (t) return t;
+    return this.regenerateCalendarToken();
+  }
+
+  regenerateCalendarToken(): string {
+    const t = newSecret();
+    this.run('INSERT INTO app_setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', 'calendar_token', t);
+    return t;
+  }
+
+  checkCalendarToken(token: string): boolean {
+    const t = this.setting('calendar_token');
+    return !!t && safeEqual(t, token);
+  }
+
   listSeries(): Row[] {
     return this.all(
       `SELECT s.id, s.title, s.status, s.deadline, s.created_at,

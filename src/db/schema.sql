@@ -179,3 +179,9 @@ CREATE TABLE IF NOT EXISTS bring_claim (
   created_at TEXT NOT NULL,
   PRIMARY KEY (item_id, guest_id)
 );
+
+-- Small app-wide settings (e.g. the secret of the organizer's calendar feed).
+CREATE TABLE IF NOT EXISTS app_setting (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

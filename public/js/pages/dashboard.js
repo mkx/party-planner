@@ -1,7 +1,7 @@
 import { html, useState } from '../lib.js';
-import { t } from '../i18n.js';
+import { t, LANGS, getLang } from '../i18n.js';
 import { ownerApi } from '../api.js';
-import { Layout, Loading, ErrorBox, StatusBadge, useData } from '../components.js';
+import { Layout, Loading, ErrorBox, StatusBadge, useData, Section, CopyLink } from '../components.js';
 import { fmtDateTime } from '../time.js';
 
 export function Dashboard({ onLang }) {
@@ -36,6 +36,8 @@ export function Dashboard({ onLang }) {
         </ul>
       `}
 
+      <${CalendarFeed} />
+
       <form class="card" onSubmit=${create}>
         <h2>${t('dash.new')}</h2>
         <label>${t('settings.title')}
@@ -47,6 +49,33 @@ export function Dashboard({ onLang }) {
         <p class="muted small">${t('dash.newHint')}</p>
         <button type="submit" disabled=${d.busy || !title.trim()}>${t('dash.create')}</button>
       </form>
+    <//>
+  `;
+}
+
+/** Subscription URL for Google/Apple Calendar: all dates of all events with their state. */
+function CalendarFeed() {
+  const d = useData(() => ownerApi('GET', '/calendar'), []);
+  const [lang, setLang] = useState(getLang());
+  if (!d.data) return null;
+  const url = `${location.origin}/cal/${encodeURIComponent(d.data.token)}.ics?lang=${lang}`;
+  const webcal = url.replace(/^https?:/, 'webcal:');
+  return html`
+    <${Section} title=${'📅 ' + t('cal.title')} open=${false}>
+      <p class="muted small">${t('cal.hint')}</p>
+      <label>${t('cal.lang')}
+        <select value=${lang} onChange=${(e) => setLang(e.target.value)}>
+          ${LANGS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+        </select>
+      </label>
+      <${CopyLink} url=${url} label=${t('cal.url')} />
+      <div class="row">
+        <a class="button-link secondary" href=${'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(webcal)} target="_blank" rel="noopener noreferrer">${t('cal.google')}</a>
+        <a class="button-link secondary" href=${webcal}>${t('cal.apple')}</a>
+      </div>
+      <p class="muted small">${t('cal.refresh')}</p>
+      <p class="muted small">${t('cal.secret')}</p>
+      <button class="link small" disabled=${d.busy} onClick=${() => confirm(t('cal.regenerateConfirm')) && d.run(() => ownerApi('POST', '/calendar/regenerate'))}>${t('cal.regenerate')}</button>
     <//>
   `;
 }

@@ -107,7 +107,7 @@ Open `https://<your host>/admin`, log in and create the first event.
 | Path | Access |
 |---|---|
 | `/admin`, `/api/admin/*`, `/_oauth` | Through forward-auth; the app also checks `X-Forwarded-User == OWNER_EMAIL` |
-| everything else | Public: guest pages, join links, co-host pages, static files |
+| everything else | Public: guest pages, join links, co-host pages, static files, the organizer calendar feed (`/cal/<secret>.ics`, protected by its secret) |
 
 Both routers first remove a client-supplied `X-Forwarded-User`; only
 forward-auth can set it. The container publishes no port, runs as an
@@ -132,6 +132,11 @@ lines, e.g. `(Host(`party.mkrx.de`) || Host(`fest.mkrx.de`))` (works on v2 and v
   ```
 
 ## Links and secrets
+
+- The organizer calendar feed (dashboard → Calendar feed) must be reachable
+  by Google's servers, so it is not behind forward-auth; its secret is in the
+  path. The app masks it in its own log; if your Traefik access log is on, it
+  may record it there. Create a new address if it ever leaks.
 
 - Invitation, guest and co-host links carry their secret after `#`, so it is
   never sent to the server in the URL and never appears in Traefik or app logs.
