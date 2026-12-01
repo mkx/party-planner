@@ -64,7 +64,7 @@ export default {
   'guest.leaveSeries': 'Bi dem Aalass uusträte',
   'guest.leaveConfirm': 'Würkli uusträte? Dini Wünsch und Plätz werded glöscht.',
 
-  'rank.desired': 'A wie vielne Termin wotsch derbii sii?',
+  'rank.desired': "Wie mängisch wotsch derbii sii?",
   'rank.maxHint': '(max. {max})',
   'rank.help': 'Tue d Termin, wo d chasch, in e Reihefolg: Favorit zersch. Under de Linie: «nur wänns nötig isch» – du chunsch, wänns hilft.',
   'rank.divider': '— nur wänns nötig isch —',
@@ -298,4 +298,7 @@ export default {
   'guest.fixedTitle': "Scho fixiert",
   'guest.fixedFull': "voll",
   'guest.onWaitlist': "Du bisch uf de Warteliste (Nr. {pos})",
+  'rank.moreThanOnce': "Ich wott meh als einisch derbii sii",
+  'rank.desiredHint': "Obe stönd d Termin, wo für dich gienge. Die Zahl seit, a wie vielne devo du würkli wotsch mitmache. Di meischte chömed einisch.",
+  'rank.desiredTooFew': "Wähl obe mindeschtens {n} Termin, suscht chasch nöd {n}-mal derbii sii.",
 };

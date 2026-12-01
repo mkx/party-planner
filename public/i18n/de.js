@@ -64,7 +64,7 @@ export default {
   'guest.leaveSeries': 'Diesen Anlass verlassen',
   'guest.leaveConfirm': 'Wirklich austreten? Deine Wünsche und Plätze werden gelöscht.',
 
-  'rank.desired': 'An wie vielen Terminen möchtest du dabei sein?',
+  'rank.desired': "Wie oft möchtest du dabei sein?",
   'rank.maxHint': '(max. {max})',
   'rank.help': 'Bring die Termine, an denen du kannst, in eine Reihenfolge: Favorit zuerst. Unter der Linie: «nur wenn nötig» – du kommst, wenn es hilft.',
   'rank.divider': '— nur wenn nötig —',
@@ -298,4 +298,7 @@ export default {
   'guest.fixedTitle': "Bereits fixiert",
   'guest.fixedFull': "voll",
   'guest.onWaitlist': "Du bist auf der Warteliste (Nr. {pos})",
+  'rank.moreThanOnce': "Ich möchte mehr als einmal dabei sein",
+  'rank.desiredHint': "Oben stehen die Termine, die für dich gehen würden. Diese Zahl sagt, an wie vielen davon du tatsächlich teilnehmen möchtest. Die meisten kommen einmal.",
+  'rank.desiredTooFew': "Wähl oben mindestens {n} Termine, sonst kannst du nicht {n}-mal dabei sein.",
 };

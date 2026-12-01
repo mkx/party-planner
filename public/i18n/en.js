@@ -63,7 +63,7 @@ export default {
   'guest.leaveSeries': 'Leave this event',
   'guest.leaveConfirm': 'Really leave? Your preferences and seats will be removed.',
 
-  'rank.desired': 'How many sessions would you like?',
+  'rank.desired': "How many times would you like to come?",
   'rank.maxHint': '(max. {max})',
   'rank.help': 'Put the dates you can attend in order: favourite first. Below the line: “only if needed” – you’d come if it helps.',
   'rank.divider': '— only if needed —',
@@ -297,4 +297,7 @@ export default {
   'guest.fixedTitle': "Already fixed",
   'guest.fixedFull': "full",
   'guest.onWaitlist': "You’re on the waitlist (#{pos})",
+  'rank.moreThanOnce': "I’d like to come more than once",
+  'rank.desiredHint': "The dates above are the ones that could work for you. This number says how many of them you’d like to actually attend. Most people come once.",
+  'rank.desiredTooFew': "Choose at least {n} dates above, otherwise you can’t come {n} times.",
 };

@@ -129,7 +129,7 @@ export const plannedSessions = (view) => view.sessions.filter((s) => s.status ==
  * Controlled editor for { ranking: [{sessionId, comment}], aboveDivider, desired, wishes }.
  * Tap-based (no drag and drop) so it works well on phones.
  */
-export function RankingEditor({ sessions, value, onChange, maxPerGuest, guests = [], meId }) {
+export function RankingEditor({ sessions, value, onChange, maxPerGuest, guests = [], meId, minDesired = 1 }) {
   const { ranking, aboveDivider, desired, wishes = [] } = value;
   const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
   const ranked = ranking.filter((r) => byId[r.sessionId]);
@@ -203,16 +203,6 @@ export function RankingEditor({ sessions, value, onChange, maxPerGuest, guests =
 
   return html`
     <div class="ranking">
-      <div class="desired">
-        <span>${t('rank.desired')}</span>
-        <span class="stepper">
-          <button class="icon" aria-label="−" disabled=${desired <= 0} onClick=${() => set({ desired: desired - 1 })}>−</button>
-          <strong>${desired}</strong>
-          <button class="icon" aria-label="+" disabled=${desired >= maxPerGuest} onClick=${() => set({ desired: desired + 1 })}>+</button>
-        </span>
-        <span class="muted small">${t('rank.maxHint', { max: maxPerGuest })}</span>
-      </div>
-
       <p class="muted small">${t('rank.help')}</p>
       <ol class="rank-list">${items}</ol>
       ${ranked.length === 0 && html`<p class="muted small">${t('rank.empty')}</p>`}
@@ -245,6 +235,24 @@ export function RankingEditor({ sessions, value, onChange, maxPerGuest, guests =
                 onClick=${() => toggleWish(g.id)}>${g.name}</button>`,
             )}
           </div>
+        </details>
+      `}
+
+      ${maxPerGuest > 1 &&
+      html`
+        <details class="wishes desired-box" open=${desired > 1}>
+          <summary>${t('rank.moreThanOnce')}</summary>
+          <div class="desired">
+            <span>${t('rank.desired')}</span>
+            <span class="stepper">
+              <button class="icon" aria-label="−" disabled=${desired <= minDesired} onClick=${() => set({ desired: desired - 1 })}>−</button>
+              <strong>${desired}</strong>
+              <button class="icon" aria-label="+" disabled=${desired >= maxPerGuest} onClick=${() => set({ desired: desired + 1 })}>+</button>
+            </span>
+            <span class="muted small">${t('rank.maxHint', { max: maxPerGuest })}</span>
+          </div>
+          <p class="muted small">${t('rank.desiredHint')}</p>
+          ${desired > ranked.length && ranked.length > 0 && html`<p class="warning small">${t('rank.desiredTooFew', { n: desired })}</p>`}
         </details>
       `}
     </div>

@@ -390,7 +390,7 @@ function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
       html`<div class="card">
         <h3>${t('guests.prefsFor', { name: g.name })}</h3>
         ${view.series.status !== 'preferences' && html`<p class="muted small">${t('guests.prefsLate')}</p>`}
-        <${RankingEditor} sessions=${planned} value=${prefs} onChange=${setPrefs} maxPerGuest=${view.series.maxPerGuest} guests=${view.guests} meId=${g.id} />
+        <${RankingEditor} sessions=${planned} value=${prefs} onChange=${setPrefs} maxPerGuest=${view.series.maxPerGuest} guests=${view.guests} meId=${g.id} minDesired=${0} />
         <button disabled=${d.busy} onClick=${() => d.run(() => call('PUT', `/guests/${g.id}/preferences`, prefs))}>${t('common.save')}</button>
 
         <h3>${t('guests.reserved')}</h3>

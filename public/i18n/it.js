@@ -63,7 +63,7 @@ export default {
   'guest.leaveSeries': 'Lascia questo evento',
   'guest.leaveConfirm': 'Vuoi davvero uscire? Le tue preferenze e i tuoi posti verranno eliminati.',
 
-  'rank.desired': 'A quante date vorresti partecipare?',
+  'rank.desired': "Quante volte vorresti venire?",
   'rank.maxHint': '(max. {max})',
   'rank.help': 'Metti in ordine le date in cui puoi: la preferita per prima. Sotto la linea: «solo se serve» – vieni se aiuta.',
   'rank.divider': '— solo se serve —',
@@ -297,4 +297,7 @@ export default {
   'guest.fixedTitle': "Già fissate",
   'guest.fixedFull': "al completo",
   'guest.onWaitlist': "Sei in lista d’attesa (n. {pos})",
+  'rank.moreThanOnce': "Vorrei venire più di una volta",
+  'rank.desiredHint': "Le date qui sopra sono quelle che potrebbero andarti bene. Questo numero indica a quante vuoi davvero partecipare. La maggior parte delle persone viene una volta.",
+  'rank.desiredTooFew': "Scegli almeno {n} date qui sopra, altrimenti non puoi venire {n} volte.",
 };
