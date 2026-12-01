@@ -262,3 +262,35 @@ button { border-radius: var(--radius); }
 .plus-one form input { margin: 0; flex: 1; }
 .leave-choice { background: var(--warn-soft); padding: 8px 10px; border-radius: var(--radius); }
 .leave-choice p { margin: 0 0 6px; }
+
+/* QR codes */
+.button-link { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; font-weight: 600;
+  border: 1px solid var(--accent); border-radius: var(--radius); color: var(--accent); text-decoration: none; }
+.qr-box { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 10px 0; }
+.qr { display: block; max-width: 100%; height: auto; border-radius: 4px; }
+
+/* Printable invitation (A5) */
+.print-toolbar { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 16px; }
+.print-sheet { max-width: 148mm; margin: 0 auto; padding: 0 16px 24px; background: var(--bg); }
+.print-sheet .composition { margin: 0 -16px 12px; width: calc(100% + 32px); }
+.print-sheet h1 { font-size: 2.2rem; margin: 4px 0 8px; }
+.print-dates { list-style: none; padding: 0; margin: 12px 0; font-weight: 600; font-size: 1.05rem; }
+.print-dates li { padding: 4px 0; border-bottom: 2px solid var(--text); }
+.print-qr { display: flex; gap: 16px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
+.print-scan { font-size: 1.3rem; font-weight: 700; margin: 0 0 6px; }
+.print-brand { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; margin-top: 18px; }
+@page { size: A5; margin: 10mm; }
+@media print {
+  .no-print, .top { display: none !important; }
+  :root { --bg: #fff; --text: #1c1b19; --muted: #555; --paper: #fff; --ink: #1c1b19; --red: #d2452c; --cobalt: #2f55a4; --ochre: #e6b23a; --sage: #8fa38a; }
+  body { background: #fff; }
+  .print-sheet { max-width: none; padding: 0; }
+  .print-sheet .composition { margin: 0 0 6mm; width: 100%; height: auto; aspect-ratio: 390 / 150; }
+  .print-sheet h1 { font-size: 24pt; margin: 0 0 3mm; }
+  .print-dates { margin: 3mm 0; }
+  .print-qr { flex-wrap: nowrap; margin: 5mm 0 0; gap: 6mm; }
+  .print-qr .qr { width: 55mm; height: 55mm; }
+  .print-brand { margin-top: 5mm; }
+  .print-sheet { break-inside: avoid; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

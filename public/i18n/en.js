@@ -325,4 +325,11 @@ export default {
   'guests.plusOf': "+1 of {name}",
   'guests.plusAllowed': "+1 allowed",
   'guests.addPlus': "Add +1",
+  'link.qr': "QR code",
+  'link.hideQr': "Hide QR code",
+  'link.qrHint': "Scan with the phone camera. Only show it to the people it is meant for.",
+  'link.print': "Print",
+  'print.print': "Print",
+  'print.scan': "Scan to join",
+  'print.plusOne': "You may bring one person.",
 };

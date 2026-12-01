@@ -126,6 +126,16 @@ with one session and no cap.
 - Cancelling: Cleo chooses "We both cancel" or "Only me – Dan still comes".
   Removing Cleo from the event removes Dan too.
 
+## QR codes & printable invitation
+- "QR code" button (shown only on tap) for both invitation links, a
+  guest's own personal link, links for guests added by organizers, and the
+  +1's personal link. Not for co-host links or the organizer area.
+- Generated in the browser (qrcode-generator, served by the app): links
+  and their secrets never go to an outside service. Logo in the middle,
+  error correction H; verified by decoding screenshots.
+- "Print" for invitation links: A5 page with the event's composition,
+  title, dates and a large QR code.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.

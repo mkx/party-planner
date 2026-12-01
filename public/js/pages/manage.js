@@ -57,11 +57,13 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
       <${NextStep} ...${ctx} />
 
       <${Section} title=${t('manage.share')} open=${series.status === 'preferences'}>
-        <${CopyLink} url=${linkFor.join(series.id, view.joinSecret)} label=${t('manage.joinLink')} note=${t('manage.joinLinkNote')} />
+        <${CopyLink} url=${linkFor.join(series.id, view.joinSecret)} label=${t('manage.joinLink')} note=${t('manage.joinLinkNote')}
+          qr=${true} printUrl=${linkFor.print(series.id, view.joinSecret)} />
         <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link', {}))}>
           ${t('manage.regenerate')}
         </button>
-        <${CopyLink} url=${linkFor.join(series.id, view.joinPlusSecret)} label=${t('manage.joinLinkPlus')} note=${t('manage.joinLinkPlusNote')} />
+        <${CopyLink} url=${linkFor.join(series.id, view.joinPlusSecret)} label=${t('manage.joinLinkPlus')} note=${t('manage.joinLinkPlusNote')}
+          qr=${true} printUrl=${linkFor.print(series.id, view.joinPlusSecret)} />
         <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link', { plusOne: true }))}>
           ${t('manage.regenerate')}
         </button>
@@ -358,7 +360,7 @@ function Guests({ view, call, d, onMessage }) {
         <button type="submit" disabled=${d.busy || !name.trim()}>${t('guests.add')}</button>
       </form>
       ${newLink &&
-      html`<div class="notice"><${CopyLink} url=${linkFor.guest(newLink.secret)} label=${t('guests.linkFor', { name: newLink.name })} note=${t('guests.linkNote')} /></div>`}
+      html`<div class="notice"><${CopyLink} url=${linkFor.guest(newLink.secret)} label=${t('guests.linkFor', { name: newLink.name })} note=${t('guests.linkNote')} qr=${true} /></div>`}
     <//>
   `;
 }
@@ -414,7 +416,7 @@ function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
 
         <h3>${t('guests.link')}</h3>
         ${link
-          ? html`<${CopyLink} url=${linkFor.guest(link)} note=${t('guests.linkNote')} />`
+          ? html`<${CopyLink} url=${linkFor.guest(link)} note=${t('guests.linkNote')} qr=${true} />`
           : html`<button class="secondary small" onClick=${async () => confirm(t('guests.newLinkConfirm')) && setLink((await d.run(() => call('POST', `/guests/${g.id}/link`), { reload: false })).secret)}>${t('guests.newLink')}</button>`}
 
         <p><button class="danger small" onClick=${() => confirm(t('guests.removeConfirm', { name: g.name })) && d.run(() => call('DELETE', `/guests/${g.id}`))}>${t('guests.remove')}</button></p>

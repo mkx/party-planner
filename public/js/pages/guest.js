@@ -114,7 +114,7 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
 
       <${Section} title=${t('guest.settings')} open=${false}>
         <${PushCard} call=${call} lang=${lang} />
-        <${CopyLink} url=${linkFor.guest(token)} label=${t('guest.yourLink')} note=${t('guest.yourLinkNote')} />
+        <${CopyLink} url=${linkFor.guest(token)} label=${t('guest.yourLink')} note=${t('guest.yourLinkNote')} qr=${true} />
         <p>
           <button class="danger" onClick=${async () => {
             if (!confirm(t('guest.leaveConfirm'))) return;
@@ -142,7 +142,7 @@ function NewGuestNotice({ token, onDone }) {
     <div class="notice">
       <strong>${t('guest.welcome')}</strong>
       <p>${t('guest.saveLink')}</p>
-      <${CopyLink} url=${linkFor.guest(token)} />
+      <${CopyLink} url=${linkFor.guest(token)} qr=${true} />
       <button class="secondary" onClick=${close}>${t('common.ok')}</button>
     </div>
   `;
@@ -527,7 +527,7 @@ function PlusOneCard({ view, call, d }) {
       ${t('plus.aloneOk')}
     </label>
     ${link
-      ? html`<${CopyLink} url=${linkFor.guest(link)} label=${t('plus.link', { name: comp.name })} note=${t('plus.linkNote', { name: comp.name })} />`
+      ? html`<${CopyLink} url=${linkFor.guest(link)} label=${t('plus.link', { name: comp.name })} note=${t('plus.linkNote', { name: comp.name })} qr=${true} />`
       : html`<p><button class="secondary small" disabled=${d.busy}
           onClick=${async () => setLink((await d.run(() => call('POST', '/companion/link'), { reload: false })).secret)}>${t('plus.linkButton', { name: comp.name })}</button></p>`}
     <button class="link small danger" disabled=${d.busy}

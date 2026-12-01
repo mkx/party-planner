@@ -10,6 +10,8 @@ const publicDir = fileURLToPath(new URL('../../public/', import.meta.url));
 const require = createRequire(import.meta.url);
 // The browser build of htm + Preact (not reachable via the package's exports map).
 const preact = readFileSync(join(dirname(require.resolve('htm')), '../preact/standalone.module.js'), 'utf8');
+// QR code generator (MIT), a plain script: served as an ES module with a default export.
+const qrcode = readFileSync(require.resolve('qrcode-generator'), 'utf8') + '\nexport default qrcode;\n';
 
 const CSP = [
   "default-src 'self'",
@@ -39,6 +41,7 @@ function assetVersion(): string {
   };
   walk(publicDir);
   h.update(preact);
+  h.update(qrcode);
   return h.digest('hex').slice(0, 12);
 }
 
@@ -71,6 +74,12 @@ export async function frontend(app: FastifyInstance) {
       .header('cache-control', cacheFor((req.params as any).v))
       .send(preact),
   );
+  app.get('/assets/:v/vendor/qrcode.js', async (req, reply) =>
+    reply
+      .type('text/javascript; charset=utf-8')
+      .header('cache-control', cacheFor((req.params as any).v))
+      .send(qrcode),
+  );
   app.get('/assets/:v/*', async (req, reply) => {
     const { v, '*': file } = req.params as Record<string, string>;
     return reply.header('cache-control', cacheFor(v!)).sendFile(file!, { cacheControl: false });
@@ -90,5 +99,5 @@ export async function frontend(app: FastifyInstance) {
   );
   const page = async (_req: unknown, reply: any) => reply.type('text/html; charset=utf-8').header('cache-control', REVALIDATE).send(index);
   // Owner pages (/admin*) are protected by Traefik forward-auth; the rest is public.
-  for (const path of ['/', '/admin', '/admin/*', '/e/:id', '/g', '/h']) app.get(path, page);
+  for (const path of ['/', '/admin', '/admin/*', '/e/:id', '/p/:id', '/g', '/h']) app.get(path, page);
 }

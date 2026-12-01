@@ -8,6 +8,7 @@ import { Join } from './pages/join.js';
 import { Guest } from './pages/guest.js';
 import { Dashboard } from './pages/dashboard.js';
 import { Manage } from './pages/manage.js';
+import { Print } from './pages/print.js';
 
 // Notifications open /g?s=<series> or /h?s=<series>: continue with the link saved on this device.
 const wanted = new URLSearchParams(location.search).get('s');
@@ -25,6 +26,7 @@ function route() {
   if ((m = p.match(/^\/admin\/s\/([^/]+)$/))) return { page: 'manage', seriesId: decodeURIComponent(m[1]), role: 'owner' };
   if (p === '/h') return { page: 'manage', token: tokenFromHash(), role: 'cohost' };
   if ((m = p.match(/^\/e\/([^/]+)$/))) return { page: 'join', seriesId: decodeURIComponent(m[1]), secret: tokenFromHash() };
+  if ((m = p.match(/^\/p\/([^/]+)$/))) return { page: 'print', seriesId: decodeURIComponent(m[1]), secret: tokenFromHash() };
   if (p === '/g') return { page: 'guest', token: tokenFromHash() };
   return { page: 'home' };
 }
@@ -50,6 +52,8 @@ function App() {
       return html`<${Manage} ...${props} />`;
     case 'join':
       return html`<${Join} ...${props} />`;
+    case 'print':
+      return html`<${Print} ...${props} />`;
     case 'guest':
       return r.token ? html`<${Guest} ...${props} />` : html`<${Home} ...${props} />`;
     default:

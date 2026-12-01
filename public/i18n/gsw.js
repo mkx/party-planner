@@ -326,4 +326,11 @@ export default {
   'guests.plusOf': "Begleitig vo {name}",
   'guests.plusAllowed': "+1 erlaubt",
   'guests.addPlus': "+1 derzue",
+  'link.qr': "QR-Code",
+  'link.hideQr': "QR-Code uusblände",
+  'link.qrHint': "Mit de Handykamera scanne. Nur dene zeige, für die er dänkt isch.",
+  'link.print': "Drucke",
+  'print.print': "Drucke",
+  'print.scan': "Scanne und mitmache",
+  'print.plusOne': "Du törfsch e Person mitbringe.",
 };

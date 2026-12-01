@@ -326,4 +326,11 @@ export default {
   'guests.plusOf': "Begleitung von {name}",
   'guests.plusAllowed': "+1 erlaubt",
   'guests.addPlus': "+1 hinzufügen",
+  'link.qr': "QR-Code",
+  'link.hideQr': "QR-Code ausblenden",
+  'link.qrHint': "Mit der Handykamera scannen. Nur den Personen zeigen, für die er gedacht ist.",
+  'link.print': "Drucken",
+  'print.print': "Drucken",
+  'print.scan': "Scannen und mitmachen",
+  'print.plusOne': "Du darfst eine Person mitbringen.",
 };

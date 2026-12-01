@@ -2,6 +2,7 @@ import { html, useState, useEffect, useCallback } from './lib.js';
 import { t, LANGS, getLang, errorText } from './i18n.js';
 import { fmtRange } from './time.js';
 import { Logo } from './art.js';
+import { QrCode } from './qr.js';
 import { pushState, enablePush, disablePush, sendTestPush } from './push.js';
 
 // ───────────────────────── layout ─────────────────────────
@@ -84,8 +85,9 @@ export function Chip({ children, kind = '', onRemove, title }) {
 
 // ───────────────────────── links ─────────────────────────
 
-export function CopyLink({ url, label, note }) {
+export function CopyLink({ url, label, note, qr = false, printUrl }) {
   const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -103,7 +105,10 @@ export function CopyLink({ url, label, note }) {
       <div class="row">
         <button onClick=${copy}>${copied ? t('link.copied') : t('link.copy')}</button>
         ${navigator.share && html`<button class="secondary" onClick=${share}>${t('link.share')}</button>`}
+        ${qr && html`<button class="secondary" aria-expanded=${showQr} onClick=${() => setShowQr(!showQr)}>${showQr ? t('link.hideQr') : t('link.qr')}</button>`}
+        ${printUrl && html`<a class="button-link secondary" href=${printUrl} target="_blank" rel="noopener">${t('link.print')}</a>`}
       </div>
+      ${showQr && html`<div class="qr-box"><${QrCode} url=${url} label=${label} /><p class="muted small">${t('link.qrHint')}</p></div>`}
       ${note && html`<p class="muted small">${note}</p>`}
     </div>
   `;
@@ -113,6 +118,7 @@ export const linkFor = {
   join: (seriesId, secret) => `${location.origin}/e/${encodeURIComponent(seriesId)}#${encodeURIComponent(secret)}`,
   guest: (secret) => `${location.origin}/g#${encodeURIComponent(secret)}`,
   cohost: (secret) => `${location.origin}/h#${encodeURIComponent(secret)}`,
+  print: (seriesId, secret) => `${location.origin}/p/${encodeURIComponent(seriesId)}#${encodeURIComponent(secret)}`,
 };
 
 // ───────────────────────── sessions ─────────────────────────

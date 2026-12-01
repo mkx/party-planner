@@ -325,4 +325,11 @@ export default {
   'guests.plusOf': "+1 di {name}",
   'guests.plusAllowed': "+1 consentito",
   'guests.addPlus': "Aggiungi +1",
+  'link.qr': "Codice QR",
+  'link.hideQr': "Nascondi codice QR",
+  'link.qrHint': "Scansiona con la fotocamera del telefono. Mostralo solo alle persone a cui è destinato.",
+  'link.print': "Stampa",
+  'print.print': "Stampa",
+  'print.scan': "Scansiona e partecipa",
+  'print.plusOne': "Puoi portare una persona.",
 };
