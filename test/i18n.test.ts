@@ -35,6 +35,7 @@ test('every key used in the frontend exists in English', async () => {
   const used = new Set(files.flatMap((f) => [...f.matchAll(/\bt\('([a-z]+\.[a-zA-Z.]+)'/g)].map((m) => m[1]!)));
   for (const s of ['preferences', 'review', 'open', 'finished']) used.add(`status.${s}`);
   for (const e of ['not_found', 'forbidden', 'invalid', 'closed', 'expired', 'network', 'login', 'internal', 'not_configured', 'push_denied', 'push_failed']) used.add(`err.${e}`);
+  for (const c of ['picked', 'waitlist', 'seat']) for (const k of ['title', 'text']) used.add(`nudge.${c}.${k}`);
   used.add('home.asGuest');
   used.add('home.asCohost');
   for (const k of used) assert.ok(k in en, `missing English text for ${k}`);

@@ -37,6 +37,28 @@ export async function pushState(call) {
   return subscribed ? 'on' : 'off';
 }
 
+/** Pages listen to this to update their notification prompts after a change. */
+const CHANGED = 'pp-push-changed';
+export const onPushChanged = (cb) => {
+  window.addEventListener(CHANGED, cb);
+  return () => window.removeEventListener(CHANGED, cb);
+};
+const changed = () => window.dispatchEvent(new Event(CHANGED));
+
+/** "Not now" for one prompt (per event and moment) on this device. */
+export function nudgeSnoozed(seriesId, context) {
+  try {
+    return Number(localStorage.getItem(`pp.nudge.${seriesId}.${context}`) || 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+export function snoozeNudge(seriesId, context, days = 7) {
+  try {
+    localStorage.setItem(`pp.nudge.${seriesId}.${context}`, String(Date.now() + days * 86_400_000));
+  } catch {}
+}
+
 export async function enablePush(call, lang) {
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new ApiError(0, 'push_denied');
@@ -50,12 +72,14 @@ export async function enablePush(call, lang) {
   }
   const json = sub.toJSON();
   await call('PUT', '/push', { subscription: { endpoint: json.endpoint, keys: json.keys }, lang });
+  changed();
 }
 
 /** Turn off for this role only (the device may still get pushes for other roles). */
 export async function disablePush(call) {
   const sub = await browserSubscription();
   if (sub) await call('DELETE', '/push', { endpoint: sub.endpoint });
+  changed();
 }
 
 /** Send a test notification to this device for this role. Returns true if delivered to the push service. */

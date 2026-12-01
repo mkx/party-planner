@@ -241,7 +241,7 @@ function OpenPhase({ view, call, d }) {
           return html`<li class="card" key=${s.id}>
             <div class="card-head">
               <strong>${sessionLabel(s)} ${s.final && !published ? html`<span class="badge badge-open">${t('live.fixedBadge')}</span>` : ''}</strong>
-              <span class=${'seats' + (s.confirmed.length >= s.capacity ? ' full' : '')}>${t('session.seats', { taken: s.confirmed.length, capacity: s.capacity })}</span>
+              <span><${PushCount} view=${view} ids=${s.confirmed} /> <span class=${'seats' + (s.confirmed.length >= s.capacity ? ' full' : '')}>${t('session.seats', { taken: s.confirmed.length, capacity: s.capacity })}</span></span>
             </div>
             <div class="small">
               ${s.confirmed.map((g) => html`<${Chip} key=${g} onRemove=${() => confirm(t('open.removeConfirm', { name: nameOf(view, g) })) && act(() => call('DELETE', `/guests/${g}/sessions/${s.id}`))}>${nameOf(view, g)}<//>`)}
@@ -347,6 +347,8 @@ function Guests({ view, call, d, onMessage }) {
 
   return html`
     <${Section} title=${t('guests.title', { n: view.guests.length })} open=${false}>
+      ${view.pushEnabled && view.guests.length > 0 &&
+      html`<p class="muted small">${t('push.overview', { on: view.guests.filter((g) => view.pushDevices?.[g.id] > 0).length, total: view.guests.length })}</p>`}
       <ul class="plain guest-list">
         ${view.guests.map((g) => html`<${GuestRow} key=${g.id} g=${g} view=${view} call=${call} d=${d} onMessage=${onMessage}
           editing=${editing === g.id} onEdit=${() => setEditing(editing === g.id ? null : g.id)} />`)}
@@ -521,6 +523,15 @@ function Cohosts({ view, d, seriesId }) {
   `;
 }
 
+// ───────────────────────── notifications overview ─────────────────────────
+
+/** "🔔 3/5": guests of a list who have notifications on (on at least one device). */
+function PushCount({ view, ids }) {
+  if (!view.pushEnabled || !ids.length) return null;
+  const on = ids.filter((id) => view.pushDevices?.[id] > 0).length;
+  return html`<span class="muted small push-count" title=${t('push.overview', { on, total: ids.length })}>🔔 ${on}/${ids.length}</span>`;
+}
+
 // ───────────────────────── messages to guests ─────────────────────────
 
 function MessagesSection({ view, call, d, preset }) {
@@ -535,6 +546,13 @@ function MessagesSection({ view, call, d, preset }) {
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
   const planned = view.sessions.filter((s) => s.status === 'planned');
+  // Guests who could turn notifications on but haven't (guests you added without their own link can't).
+  const withoutPush = view.guests.filter((g) => !g.manual && !(view.pushDevices?.[g.id] > 0)).map((g) => g.id);
+  const prepareReminder = () => {
+    setTo('choose');
+    setChosen(withoutPush);
+    setText(t('msg.pushReminder'));
+  };
   const seated = (s) => [...s.confirmed, ...s.offered.map((o) => o.guestId)];
   const bell = (id) => (view.pushDevices?.[id] > 0 ? ' 🔔' : '');
   const toggle = (id) => setChosen(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
@@ -551,6 +569,8 @@ function MessagesSection({ view, call, d, preset }) {
 
   return html`
     <${Section} title=${t('msg.title')} open=${false} id="messages">
+      ${view.pushEnabled && withoutPush.length > 0 &&
+      html`<p><button class="secondary small" onClick=${prepareReminder}>${t('msg.pushReminderButton', { n: withoutPush.length })}</button></p>`}
       <form onSubmit=${send}>
         <label>${t('msg.to')}
           <select value=${to} onChange=${(e) => setTo(e.target.value)}>
@@ -711,7 +731,7 @@ function LiveLineup({ view, call, d }) {
           return html`<li key=${x.sessionId} class=${'card' + (x.stable ? ' stable' : '')}>
             <div class="card-head">
               <strong>${sessionLabel(s)}</strong>
-              <span class="seats">${x.dropped ? '–' : t('session.seats', { taken: x.seats.length, capacity: s.capacity })}</span>
+              <span><${PushCount} view=${view} ids=${x.seats} /> <span class="seats">${x.dropped ? '–' : t('session.seats', { taken: x.seats.length, capacity: s.capacity })}</span></span>
             </div>
             ${x.stable
               ? html`<p class="ok small">✓ ${t(x.stable === 'full' ? 'live.readyFull' : 'live.readyUncontested')}</p>`

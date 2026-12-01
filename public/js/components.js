@@ -3,7 +3,7 @@ import { t, LANGS, getLang, errorText } from './i18n.js';
 import { fmtRange } from './time.js';
 import { Logo } from './art.js';
 import { QrCode } from './qr.js';
-import { pushState, enablePush, disablePush, sendTestPush } from './push.js';
+import { pushState, enablePush, disablePush, sendTestPush, onPushChanged, nudgeSnoozed, snoozeNudge } from './push.js';
 
 // ───────────────────────── layout ─────────────────────────
 
@@ -32,11 +32,11 @@ export function usePageTitle(docTitle, homeName) {
   }, [docTitle, homeName]);
 }
 
-export function Layout({ title, onLang, children, art, docTitle, homeName }) {
+export function Layout({ title, onLang, children, art, docTitle, homeName, headerExtra }) {
   usePageTitle(docTitle ?? (title ? `${title} · ${t('app.name')}` : t('app.name')), homeName);
   return html`
     <header class="top">
-      <span class="brand-wrap"><a class="brand" href="/"><${Logo} /> ${t('app.name')}</a><${BetaSticker} /></span>
+      <span class="brand-wrap"><a class="brand" href="/"><${Logo} /> ${t('app.name')}</a><${BetaSticker} />${headerExtra}</span>
       <select class="lang" aria-label=${t('lang.label')} value=${getLang()} onChange=${(e) => onLang(e.target.value)}>
         ${LANGS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
       </select>
@@ -333,7 +333,9 @@ export function PushCard({ call, lang, prominent = false, hint }) {
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState(null);
   useEffect(() => {
-    pushState(call).then(setState, () => setState('unsupported'));
+    const check = () => pushState(call).then(setState, () => setState('unsupported'));
+    check();
+    return onPushChanged(check);
   }, []);
   const runTest = async () => {
     setBusy(true);
@@ -369,7 +371,7 @@ export function PushCard({ call, lang, prominent = false, hint }) {
   return html`
     <div class=${prominent ? 'notice' : 'push-card'}>
       <strong>🔔 ${t('push.title')}</strong>
-      ${state === 'ios-install' && html`<p class="small">${t('push.iosInstall')}</p>`}
+      ${state === 'ios-install' && html`<${IosGuide} />`}
       ${state === 'unsupported' && html`<p class="small muted">${t('push.unsupported')}</p>`}
       ${state === 'denied' && html`<p class="small muted">${t('push.denied')}</p>`}
       ${state === 'off' &&
@@ -452,5 +454,84 @@ export function LocationBox({ location }) {
       ${location.notes && html`<p class="muted small description">${location.notes}</p>`}
       ${location.address && html`<a class="button-link secondary small" href=${map} target="_blank" rel="noopener noreferrer">${t('loc.map')}</a>`}
     </div>
+  `;
+}
+
+// ───────────────────────── nudging guests towards notifications ─────────────────────────
+
+const ShareIcon = () => html`<svg class="share-icon" viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M7 11H5.5A1.5 1.5 0 0 0 4 12.5v7A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+</svg>`;
+
+/** iPhone: notifications only work from the home screen – three steps. */
+export function IosGuide() {
+  return html`<ol class="ios-guide small">
+    <li>${t('ios.step1a')} <span class="share-chip"><${ShareIcon} /></span> ${t('ios.step1b')}</li>
+    <li>${t('ios.step2')}</li>
+    <li>${t('ios.step3')}</li>
+  </ol>`;
+}
+
+/**
+ * Prompt at a moment where notifications clearly help (`context`: picked | waitlist | seat).
+ * Shown only while they are off on this device; "Not now" hides this prompt for 7 days.
+ */
+export function PushNudge({ call, seriesId, context }) {
+  const [state, setState] = useState(null);
+  const [hidden, setHidden] = useState(() => nudgeSnoozed(seriesId, context));
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const check = () => pushState(call).then(setState, () => setState('unsupported'));
+    check();
+    return onPushChanged(check);
+  }, []);
+  if (hidden || (state !== 'off' && state !== 'ios-install')) return null;
+  const notNow = () => {
+    snoozeNudge(seriesId, context);
+    setHidden(true);
+  };
+  const enable = async () => {
+    setBusy(true);
+    try {
+      await enablePush(call, getLang());
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`
+    <div class="nudge">
+      <strong>🔔 ${t(`nudge.${context}.title`)}</strong>
+      <p class="small">${t(`nudge.${context}.text`)}</p>
+      ${state === 'ios-install' && html`<${IosGuide} />`}
+      <div class="row">
+        ${state === 'off' && html`<button class="small" disabled=${busy} onClick=${enable}>${t('push.enable')}</button>`}
+        <button class="link small" onClick=${notNow}>${t('nudge.notNow')}</button>
+      </div>
+      <${ErrorBox} error=${error} />
+    </div>
+  `;
+}
+
+/** Quiet 🔕 in the header while notifications are off; tap opens the switch. */
+export function PushIndicator({ call, lang }) {
+  const [state, setState] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const check = () => pushState(call).then(setState, () => setState('unsupported'));
+    check();
+    return onPushChanged(check);
+  }, []);
+  if (state !== 'off' && state !== 'ios-install') return null;
+  return html`
+    <button class="push-indicator" aria-expanded=${open} aria-label=${t('nudge.indicator')} title=${t('nudge.indicator')} onClick=${() => setOpen(!open)}>🔕</button>
+    ${open &&
+    html`<div class="beta-note">
+      <${PushCard} call=${call} lang=${lang} />
+      <button class="link small" onClick=${() => setOpen(false)}>${t('common.close')}</button>
+    </div>`}
   `;
 }

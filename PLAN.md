@@ -157,6 +157,19 @@ with one session and no cap.
   "create new address" invalidates the old one. Language per URL.
 - Refresh is up to the calendar app (Google: hours, up to a day).
 
+## Nudging guests towards notifications
+- Prompts at moments with a clear benefit: after picking a date ("know
+  when your date is fixed"), on a waitlist ("don't miss a free seat"),
+  with a confirmed seat ("reminder the day before").
+- "Not now" hides a prompt for 7 days on that device; each moment has its
+  own prompt, so a new moment (e.g. landing on the waitlist) asks again.
+- iPhone: three-step guide with the Share symbol, in the welcome notice
+  right after sign-up and in the prompts.
+- Quiet 🔕 in the header while notifications are off; tap opens the switch.
+- Organizers: "x of y guests have notifications on", 🔔 count per date in
+  the line-ups, and a one-tap prepared reminder message to guests without
+  notifications.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.

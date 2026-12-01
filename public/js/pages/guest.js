@@ -19,7 +19,11 @@ import {
   PushCard,
   downloadIcs,
   LocationBox,
+  PushNudge,
+  PushIndicator,
+  IosGuide,
 } from '../components.js';
+import { isIOS, isStandalone } from '../push.js';
 import { rememberLink, forgetLink } from '../store.js';
 import { fmtDateTime, fmtRelative } from '../time.js';
 import { Composition } from '../art.js';
@@ -75,7 +79,8 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
   } catch {}
 
   return html`
-    <${Layout} title=${series.title} homeName=${series.title} onLang=${onLang} art=${html`<${Composition} seed=${series.id} strip=${true} />`}>
+    <${Layout} title=${series.title} homeName=${series.title} onLang=${onLang}
+      headerExtra=${html`<${PushIndicator} call=${call} lang=${lang} />`} art=${html`<${Composition} seed=${series.id} strip=${true} />`}>
       <p><${StatusBadge} status=${series.status} /> <span class="muted">${t('guest.hello', { name: me.name })}</span></p>
       ${series.description && html`<p class="description">${series.description}</p>`}
       ${series.status === 'preferences' && series.deadline &&
@@ -85,7 +90,7 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
       <${ErrorBox} error=${d.error} />
       <${Messages} messages=${view.messages} />
       <${Offers} view=${view} call=${call} d=${d} />
-      <${PushCard} call=${call} lang=${lang} prominent=${true} />
+      ${me.seats.some((x) => x.state === 'waitlist') && html`<${PushNudge} call=${call} seriesId=${series.id} context="waitlist" />`}
 
       ${isCompanion && html`<${CompanionNote} view=${view} call=${call} d=${d} />`}
       ${!isCompanion && series.status === 'preferences' &&
@@ -95,7 +100,8 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
             <p><button class="link small" onClick=${toSimple}>← ${t('simple.back')}</button></p>`
         : hasSeat
           ? html`<${SimpleBooking} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`
-          : html`<${SimplePick} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
+          : html`<${SimplePick} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)}
+              nudge=${!(isNew && isIOS() && !isStandalone())} />`)}
       ${series.status === 'review' && html`<p class="notice">${t('guest.review')}</p>`}
       ${!isCompanion && series.status === 'open' &&
       (advanced
@@ -144,6 +150,7 @@ function NewGuestNotice({ token, onDone }) {
       <strong>${t('guest.welcome')}</strong>
       <p>${t('guest.saveLink')}</p>
       <${CopyLink} url=${linkFor.guest(token)} qr=${true} />
+      ${isIOS() && !isStandalone() && html`<p class="small"><strong>${t('ios.welcome')}</strong></p><${IosGuide} />`}
       <button class="secondary" onClick=${close}>${t('common.ok')}</button>
     </div>
   `;
@@ -308,7 +315,7 @@ function needsFullView(view) {
 }
 
 /** Preference round: tap one date, saved immediately. */
-function SimplePick({ view, call, d, onMore }) {
+function SimplePick({ view, call, d, onMore, nudge = true }) {
   const me = view.guests.find((g) => g.id === view.me.id);
   const planned = view.sessions.filter((s) => s.status === 'planned' && !s.final);
   // The pick shown is the guest's first choice among dates that are still open.
@@ -322,6 +329,7 @@ function SimplePick({ view, call, d, onMore }) {
       <p class="muted small">${t('simple.pickHint')}</p>
       <${DateChoice} sessions=${planned} view=${view} selected=${picked} onSelect=${pick} disabled=${d.busy} />
       ${picked && html`<p class="ok small">✓ ${t('simple.saved')}</p>`}
+      ${picked && nudge && html`<${PushNudge} call=${call} seriesId=${view.series.id} context="picked" />`}
       ${picked && planned.length > 1 && html`<p class="muted small">${t('simple.flexHint')}</p>`}
       <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
       <p class="muted small">${t('simple.moreHint')}</p>
@@ -396,6 +404,7 @@ function SimpleBooking({ view, call, d, onMore }) {
           <${LocationBox} location=${view.location} />
           <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
         )}
+        <${PushNudge} call=${call} seriesId=${view.series.id} context="seat" />
         <p><button class="secondary small" onClick=${onMore}>${t('simple.more')}</button></p>
       </div>
     `;
@@ -557,6 +566,7 @@ function CompanionNote({ view, call, d }) {
         </div>
         <${LocationBox} location=${view.location} />
         <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
-      )}`}
+      )}
+      <${PushNudge} call=${call} seriesId=${view.series.id} context="seat" />`}
   </div>`;
 }

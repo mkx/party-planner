@@ -318,3 +318,13 @@ button { border-radius: var(--radius); }
 .location { margin: 10px 0; padding: 10px 12px; border-left: 6px solid var(--red); background: var(--surface); border-radius: var(--radius); }
 .location p { margin: 4px 0 8px; }
 .location-address { white-space: pre-line; font-weight: 600; }
+
+/* notification nudges */
+.nudge { margin: 12px 0; padding: 10px 12px; border: 2px solid var(--cobalt); border-radius: var(--radius); background: var(--surface); }
+.nudge p { margin: 4px 0 8px; }
+.push-indicator { width: 32px; height: 32px; min-height: 0; padding: 0; border: none; background: none; font-size: 1.1rem; cursor: pointer; flex: none; }
+.ios-guide { margin: 6px 0 8px; padding-left: 20px; }
+.ios-guide li { margin: 4px 0; }
+.share-chip { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; vertical-align: middle;
+  border-radius: 6px; background: var(--good-soft); color: var(--cobalt); }
+.share-icon { width: 18px; height: 18px; }
