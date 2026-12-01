@@ -1,13 +1,14 @@
 import { html } from '../lib.js';
 import { t, LANGS, getLang } from '../i18n.js';
 import { api } from '../api.js';
-import { ErrorBox, Loading, useData, sessionLabel, linkFor } from '../components.js';
+import { ErrorBox, Loading, useData, sessionLabel, linkFor, usePageTitle } from '../components.js';
 import { Composition, Logo } from '../art.js';
 import { QrCode } from '../qr.js';
 
 /** Printable invitation (A5): composition, title, dates and a QR code of the invitation link. */
 export function Print({ seriesId, secret, onLang }) {
   const info = useData(() => api('POST', `/api/join/${encodeURIComponent(seriesId)}/info`, { body: { secret } }), [seriesId, secret]);
+  usePageTitle(info.data?.series.title);
   if (info.error) return html`<main><${ErrorBox} error=${info.error} /></main>`;
   if (!info.data) return html`<main><${Loading} /></main>`;
   const { series, sessions, plusOne } = info.data;

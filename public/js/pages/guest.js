@@ -75,7 +75,7 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
   } catch {}
 
   return html`
-    <${Layout} title=${series.title} onLang=${onLang} art=${html`<${Composition} seed=${series.id} strip=${true} />`}>
+    <${Layout} title=${series.title} homeName=${series.title} onLang=${onLang} art=${html`<${Composition} seed=${series.id} strip=${true} />`}>
       <p><${StatusBadge} status=${series.status} /> <span class="muted">${t('guest.hello', { name: me.name })}</span></p>
       ${series.description && html`<p class="description">${series.description}</p>`}
       ${series.status === 'preferences' && series.deadline &&

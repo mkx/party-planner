@@ -47,7 +47,7 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
   };
 
   return html`
-    <${Layout} title=${series.title} onLang=${onLang}>
+    <${Layout} title=${series.title} docTitle=${`${series.title} – ${t('dash.title')}`} homeName=${series.title} onLang=${onLang}>
       <p>
         <${StatusBadge} status=${series.status} />
         ${role === 'owner' && html` <a class="small" href="/admin">← ${t('dash.title')}</a>`}

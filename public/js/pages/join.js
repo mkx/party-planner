@@ -43,7 +43,7 @@ export function Join({ seriesId, secret, onLang }) {
   const pickDate = series.status === 'preferences' && pickable.length > 0;
 
   return html`
-    <${Layout} title=${series.title} onLang=${onLang} art=${html`<${Composition} seed=${series.id} />`}>
+    <${Layout} title=${series.title} homeName=${series.title} onLang=${onLang} art=${html`<${Composition} seed=${series.id} />`}>
       <p><${StatusBadge} status=${series.status} /></p>
       ${series.description && html`<p class="description">${series.description}</p>`}
       <p class="muted">${t('join.facts', { capacity: series.capacity, max: series.maxPerGuest, guests: guestCount })}</p>

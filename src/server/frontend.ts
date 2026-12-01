@@ -106,7 +106,12 @@ export async function frontend(app: FastifyInstance) {
     '/static/js/main.js',
     `/assets/${ASSET_VERSION}/js/main.js`,
   );
-  const page = async (_req: unknown, reply: any) => reply.type('text/html; charset=utf-8').header('cache-control', REVALIDATE).send(index);
+  // Link previews need an absolute image URL: filled in from the request (Traefik sets X-Forwarded-*).
+  const page = async (req: any, reply: any) =>
+    reply
+      .type('text/html; charset=utf-8')
+      .header('cache-control', REVALIDATE)
+      .send(index.replace('content="/static/icons/icon-512.png"', `content="${req.protocol}://${req.host}/static/icons/icon-512.png"`));
   // Owner pages (/admin*) are protected by Traefik forward-auth; the rest is public.
   for (const path of ['/', '/admin', '/admin/*', '/e/:id', '/p/:id', '/g', '/h']) app.get(path, page);
 }

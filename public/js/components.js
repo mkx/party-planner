@@ -20,7 +20,20 @@ function BetaSticker() {
   `;
 }
 
-export function Layout({ title, onLang, children, art }) {
+/**
+ * Browser tab title "<title> · Party Planner" (or `docTitle`), and the name iPhones suggest
+ * when the page is added to the home screen (the event name on event pages).
+ */
+export function usePageTitle(docTitle, homeName) {
+  useEffect(() => {
+    document.title = docTitle || t('app.name');
+    const meta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+    if (meta) meta.setAttribute('content', (homeName || 'Party').slice(0, 30));
+  }, [docTitle, homeName]);
+}
+
+export function Layout({ title, onLang, children, art, docTitle, homeName }) {
+  usePageTitle(docTitle ?? (title ? `${title} · ${t('app.name')}` : t('app.name')), homeName);
   return html`
     <header class="top">
       <span class="brand-wrap"><a class="brand" href="/"><${Logo} /> ${t('app.name')}</a><${BetaSticker} /></span>
