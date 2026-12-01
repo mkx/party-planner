@@ -19,6 +19,7 @@ import {
   PushCard,
 } from '../components.js';
 import { rememberLink } from '../store.js';
+import { LineupSection } from './lineup.js';
 import { fmtDateTime, fmtRelative, zurichToIso, isoToZurich } from '../time.js';
 
 /** Series management for the owner (/admin/s/:id) and co-hosts (/h#token). */
@@ -37,8 +38,8 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
   const { series } = view;
   const ctx = { view, call, d, role };
   // "Message" on a guest row pre-selects that guest in the message form.
-  const messageGuest = (guestId) => {
-    setMsgPreset({ guestId, at: Date.now() });
+  const messageGuest = (ids) => {
+    setMsgPreset({ guestIds: Array.isArray(ids) ? ids : [ids], at: Date.now() });
     const el = document.getElementById('messages');
     if (el) {
       el.open = true;
@@ -69,9 +70,8 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
         </button>
       <//>
 
-      ${series.status === 'preferences' && view.live && html`<${LiveLineup} ...${ctx} />`}
-      ${(series.status === 'review') && html`<${Review} ...${ctx} />`}
-      ${(series.status === 'open' || view.sessions.some((s) => s.final)) && html`<${OpenPhase} ...${ctx} />`}
+      ${series.status === 'review' && html`<${Review} ...${ctx} />`}
+      <${LineupSection} ...${ctx} onMessage=${messageGuest} />
       <${BringSection} ...${ctx} />
       <${MessagesSection} ...${ctx} preset=${msgPreset} />
       <${Sessions} ...${ctx} />
@@ -203,72 +203,6 @@ function MoveSelect({ sessions, current, onMove }) {
     ${sessions.filter((s) => s.id !== current).map((s) => html`<option value=${s.id}>${sessionLabel(s)}</option>`)}
     ${current && html`<option value="__none">${t('review.unseat')}</option>`}
   </select>`;
-}
-
-// ───────────────────────── open phase ─────────────────────────
-
-function OpenPhase({ view, call, d }) {
-  const published = view.series.status === 'open';
-  // Before the line-up is published, only the dates fixed individually are shown here.
-  const planned = view.sessions.filter((s) => s.status === 'planned' && (published || s.final));
-  const manualOffers = planned.flatMap((s) =>
-    s.offered.filter((o) => view.guests.find((g) => g.id === o.guestId)?.manual).map((o) => ({ ...o, session: s })),
-  );
-  const act = (fn) => d.run(fn);
-
-  return html`
-    ${manualOffers.length > 0 &&
-    html`<div class="offer">
-      <strong>${t('open.manualOffers')}</strong>
-      <ul class="plain">
-        ${manualOffers.map(
-          (o) => html`<li key=${o.guestId + o.session.id}>
-            ${nameOf(view, o.guestId)} · ${sessionLabel(o.session)} · <span class="small">${t('offer.until', { date: fmtDateTime(o.expires), rel: fmtRelative(o.expires) })}</span>
-            <div class="row">
-              <button class="small" onClick=${() => act(() => call('POST', `/guests/${o.guestId}/sessions/${o.session.id}/offer`, { accept: true }))}>${t('offer.accept')}</button>
-              <button class="small secondary" onClick=${() => act(() => call('POST', `/guests/${o.guestId}/sessions/${o.session.id}/offer`, { accept: false }))}>${t('offer.decline')}</button>
-            </div>
-          </li>`,
-        )}
-      </ul>
-    </div>`}
-
-    <${Section} title=${published ? t('open.lineup') : t('live.fixed')}>
-      <ul class="cards">
-        ${planned.map((s) => {
-          const inSession = new Set([...s.confirmed, ...s.offered.map((o) => o.guestId)]);
-          const addable = view.guests.filter((g) => !inSession.has(g.id));
-          return html`<li class="card" key=${s.id}>
-            <div class="card-head">
-              <strong>${sessionLabel(s)} ${s.final && !published ? html`<span class="badge badge-open">${t('live.fixedBadge')}</span>` : ''}</strong>
-              <span><${PushCount} view=${view} ids=${s.confirmed} /> <span class=${'seats' + (s.confirmed.length >= s.capacity ? ' full' : '')}>${t('session.seats', { taken: s.confirmed.length, capacity: s.capacity })}</span></span>
-            </div>
-            <div class="small">
-              ${s.confirmed.map((g) => html`<${Chip} key=${g} onRemove=${() => confirm(t('open.removeConfirm', { name: nameOf(view, g) })) && act(() => call('DELETE', `/guests/${g}/sessions/${s.id}`))}>${nameOf(view, g)}<//>`)}
-              ${s.offered.length > 0 && html`<div><span class="label">${t('session.offeredTo')}</span> ${s.offered.map((o) => html`<${Chip} key=${o.guestId} kind="soft" title=${fmtDateTime(o.expires)}>${nameOf(view, o.guestId)} · ${fmtRelative(o.expires)}<//>`)}</div>`}
-              ${s.waitlist.length > 0 && html`<div><span class="label">${t('session.waitlist')}</span> ${s.waitlist.map((g, i) => html`<${Chip} key=${g} kind="soft" onRemove=${() => act(() => call('DELETE', `/guests/${g}/sessions/${s.id}`))}>${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
-            </div>
-            ${(() => {
-              const items = view.bring?.sessions?.[s.id] ?? [];
-              return items.length > 0 && html`<p class="small muted">🧺 ${t('bring.lineupStatus', { n: items.filter((i) => i.claims.length).length, total: items.length })}</p>`;
-            })()}
-            ${addable.length > 0 &&
-            html`<select class="small" value="" aria-label=${t('open.assign')} onChange=${(e) => {
-              const g = e.target.value;
-              e.target.value = '';
-              if (g) act(() => call('POST', `/guests/${g}/sessions/${s.id}/assign`));
-            }}>
-              <option value="">${t('open.assign')}</option>
-              ${addable.map((g) => html`<option value=${g.id}>${g.name}</option>`)}
-            </select>`}
-            ${s.final && !published &&
-            html`<p><button class="link small" disabled=${d.busy} onClick=${() => confirm(t('live.reopenConfirm', { date: sessionLabel(s) })) && act(() => call('POST', `/sessions/${s.id}/reopen`))}>${t('live.reopen')}</button></p>`}
-          </li>`;
-        })}
-      </ul>
-      <p class="muted small">${t('open.assignHint')}</p>
-    <//>
-  `;
 }
 
 // ───────────────────────── sessions ─────────────────────────
@@ -541,7 +475,7 @@ function MessagesSection({ view, call, d, preset }) {
   useEffect(() => {
     if (!preset) return;
     setTo('choose');
-    setChosen([preset.guestId]);
+    setChosen(preset.guestIds);
   }, [preset?.at]);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
@@ -694,60 +628,6 @@ function BringSection({ view, call, d }) {
         })}
       </ul>
       ${view.series.status !== 'open' && html`<p class="muted small">${t('bring.beforeOpen')}</p>`}
-    <//>
-  `;
-}
-
-// ───────────────────────── live line-up (preference round) ─────────────────────────
-
-function reasonText(view, r) {
-  if (r.type === 'belowMin') return t('live.reason.belowMin', { interested: r.interested, min: r.min });
-  if (r.type === 'draw') return t('live.reason.draw');
-  if (r.type === 'prefers') {
-    const s = view.sessions.find((x) => x.id === r.sessionId);
-    return t('live.reason.prefers', { name: nameOf(view, r.guestId), date: s ? sessionLabel(s) : '?' });
-  }
-  return r.type;
-}
-
-/** Proposal recalculated with every change; stable dates can be fixed one by one. */
-function LiveLineup({ view, call, d }) {
-  const live = view.live;
-  const byId = Object.fromEntries(view.sessions.map((s) => [s.id, s]));
-  const dates = live.dates.filter((x) => byId[x.sessionId]);
-  const fix = (x, force) => {
-    const s = byId[x.sessionId];
-    const msg = force
-      ? t('live.fixAnywayConfirm', { reasons: x.reasons.map((r) => '• ' + reasonText(view, r)).join('\n') })
-      : t('live.fixConfirm', { date: sessionLabel(s) });
-    if (confirm(msg)) d.run(() => call('POST', `/sessions/${x.sessionId}/finalize`, force ? { force: true } : {}));
-  };
-  return html`
-    <${Section} title=${t('live.title')} id="live">
-      <p class="muted small">${t('live.hint')}</p>
-      <ul class="cards">
-        ${dates.map((x) => {
-          const s = byId[x.sessionId];
-          return html`<li key=${x.sessionId} class=${'card' + (x.stable ? ' stable' : '')}>
-            <div class="card-head">
-              <strong>${sessionLabel(s)}</strong>
-              <span><${PushCount} view=${view} ids=${x.seats} /> <span class="seats">${x.dropped ? '–' : t('session.seats', { taken: x.seats.length, capacity: s.capacity })}</span></span>
-            </div>
-            ${x.stable
-              ? html`<p class="ok small">✓ ${t(x.stable === 'full' ? 'live.readyFull' : 'live.readyUncontested')}</p>`
-              : html`<div class="small"><strong>${x.dropped ? t('live.dropped') : t('live.notYet')}</strong>
-                  <ul class="reasons">${x.reasons.map((r, i) => html`<li key=${i}>${reasonText(view, r)}</li>`)}</ul></div>`}
-            <div class="small">
-              ${x.seats.map((g) => html`<${Chip} key=${g}>${nameOf(view, g)}<//>`)}
-              ${x.waitlist.length > 0 && html`<div><span class="label">${t('session.waitlist')}</span> ${x.waitlist.map((g, i) => html`<${Chip} key=${g} kind="soft">${i + 1}. ${nameOf(view, g)}<//>`)}</div>`}
-            </div>
-            ${!x.dropped &&
-            html`<p>${x.stable
-              ? html`<button class="small" disabled=${d.busy} onClick=${() => fix(x, false)}>${t('live.fix')}</button>`
-              : x.seats.length > 0 && html`<button class="secondary small" disabled=${d.busy} onClick=${() => fix(x, true)}>${t('live.fixAnyway')}</button>`}</p>`}
-          </li>`;
-        })}
-      </ul>
     <//>
   `;
 }

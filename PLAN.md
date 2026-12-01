@@ -170,6 +170,15 @@ with one session and no cap.
   the line-ups, and a one-tap prepared reminder message to guests without
   notifications.
 
+## Organizer line-up overview (all phases)
+- Status on top: guests · placed/seated · waiting · dates stable/fixed, and
+  a to-do list of what needs attention (ready to fix, not happening,
+  blockers, guests without a date, offers for manual guests, free seats,
+  open bring-list items) with direct buttons.
+- Board: one column per date (seats, offers, free seats, waitlist,
+  reasons, bring status) with fix / fix anyway / re-open / add / remove.
+- Matrix guests × dates (rank and outcome) as a switch on wider screens.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.
@@ -194,6 +203,8 @@ All data deleted 90 days after the series' last session.
   separate from UI. (Guests always start in the simple view; no per-series
   setting for that — decided.)
 - Phase 2, further ideas: tasks (who sets up / cleans), costs.
+- Line-up "tables" view: each date as a round table with seat dots around
+  it (filled = confirmed, ring = offered, empty = free), color = state.
 
 ## Build order
 1. Data model + allocation logic with tests  ✓

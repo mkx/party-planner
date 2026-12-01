@@ -328,3 +328,33 @@ button { border-radius: var(--radius); }
 .share-chip { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; vertical-align: middle;
   border-radius: 6px; background: var(--good-soft); color: var(--cobalt); }
 .share-icon { width: 18px; height: 18px; }
+
+/* line-up overview: status, board, matrix */
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 10px; }
+.kpi { background: var(--surface); border-radius: var(--radius); padding: 8px 4px; text-align: center; }
+.kpi b { display: block; font-size: 1.5rem; line-height: 1.1; }
+.kpi span { font-size: 0.75rem; color: var(--muted); }
+.todo { list-style: none; padding: 0; margin: 0 0 12px; }
+.todo li { background: var(--surface); border-left: 6px solid var(--ochre); padding: 8px 10px; margin: 6px 0; border-radius: var(--radius); }
+.todo li.go { border-color: var(--cobalt); }
+.todo li.warn { border-color: var(--red); }
+.todo .row { margin-top: 6px; }
+.board { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; padding-bottom: 8px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+.col { flex: 0 0 168px; scroll-snap-align: start; background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.col.ok { border-color: var(--cobalt); }
+.col.dim { opacity: 0.65; }
+.col-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 2px; }
+.slot { display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 3px 8px; border-radius: 4px; background: var(--warn-soft); font-size: 0.85rem; }
+.slot.off { background: var(--good-soft); }
+.slot.empty { background: none; border: 1.5px dashed var(--border); }
+.col-wait { border-top: 2px solid var(--text); padding-top: 4px; margin-top: 2px; }
+.col-actions { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.col-actions select { width: 100%; }
+.badge-dropped { background: var(--border); color: var(--text); }
+.view-switch { margin: 4px 0 8px; }
+.matrix-wrap { overflow-x: auto; }
+.matrix { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+.matrix th, .matrix td { border-bottom: 1px solid var(--border); padding: 6px 4px; text-align: center; white-space: nowrap; }
+.matrix th:first-child, .matrix td:first-child { text-align: left; }
+.m-first { color: var(--red); font-weight: 700; margin-right: 2px; }
+.m-rank { color: var(--muted); margin-right: 2px; }
