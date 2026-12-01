@@ -332,4 +332,6 @@ export default {
   'print.print': "Stampa",
   'print.scan': "Scansiona e partecipa",
   'print.plusOne': "Puoi portare una persona.",
+  'beta.label': "Beta – cosa significa?",
+  'beta.text': "Questa app è nuova – alcune cose possono ancora cambiare. Qualcosa non funziona? Dillo all’organizzazione.",
 };

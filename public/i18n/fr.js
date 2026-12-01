@@ -332,4 +332,6 @@ export default {
   'print.print': "Imprimer",
   'print.scan': "Scanne pour participer",
   'print.plusOne': "Tu peux venir accompagné·e d’une personne.",
+  'beta.label': "Bêta – qu’est-ce que ça veut dire ?",
+  'beta.text': "Cette app est nouvelle – certaines choses peuvent encore changer. Quelque chose ne marche pas ? Dis-le à l’organisation.",
 };

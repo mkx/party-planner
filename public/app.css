@@ -294,3 +294,22 @@ button { border-radius: var(--radius); }
   .print-sheet { break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Beta sticker (round, tilted – after Taeuber-Arp) */
+.brand-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.brand { white-space: nowrap; }
+.beta-sticker {
+  width: 32px; height: 32px; min-height: 0; padding: 0; flex: none;
+  border: none; border-radius: 50%; background: var(--red); color: #fff;
+  font-size: 0.62rem; font-weight: 800; letter-spacing: 0.02em;
+  display: inline-flex; align-items: center; justify-content: center;
+  transform: rotate(-14deg); cursor: pointer;
+}
+.beta-note {
+  position: absolute; left: 16px; right: 16px; top: calc(100% + 6px); z-index: 30; max-width: 420px;
+  background: var(--surface); border: 2px solid var(--text); box-shadow: 6px 6px 0 var(--ochre);
+  padding: 10px 14px; border-radius: var(--radius); font-size: 0.9rem;
+}
+.beta-note p { margin: 0 0 6px; }
+.top .lang { flex: 0 1 auto; min-width: 0; max-width: 132px; }
+.brand-wrap { flex: 0 0 auto; }

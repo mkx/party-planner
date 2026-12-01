@@ -7,10 +7,23 @@ import { pushState, enablePush, disablePush, sendTestPush } from './push.js';
 
 // ───────────────────────── layout ─────────────────────────
 
+/** Round "beta" sticker next to the app name; tap for a short explanation. */
+function BetaSticker() {
+  const [open, setOpen] = useState(false);
+  return html`
+    <button class="beta-sticker" aria-expanded=${open} aria-label=${t('beta.label')} onClick=${() => setOpen(!open)}>beta</button>
+    ${open &&
+    html`<div class="beta-note" role="status">
+      <p>${t('beta.text')}</p>
+      <button class="link small" onClick=${() => setOpen(false)}>${t('common.close')}</button>
+    </div>`}
+  `;
+}
+
 export function Layout({ title, onLang, children, art }) {
   return html`
     <header class="top">
-      <a class="brand" href="/"><${Logo} /> ${t('app.name')}</a>
+      <span class="brand-wrap"><a class="brand" href="/"><${Logo} /> ${t('app.name')}</a><${BetaSticker} /></span>
       <select class="lang" aria-label=${t('lang.label')} value=${getLang()} onChange=${(e) => onLang(e.target.value)}>
         ${LANGS.map(([k, label]) => html`<option value=${k}>${label}</option>`)}
       </select>

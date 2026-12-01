@@ -333,4 +333,6 @@ export default {
   'print.print': "Drucken",
   'print.scan': "Scannen und mitmachen",
   'print.plusOne': "Du darfst eine Person mitbringen.",
+  'beta.label': "Beta – was heisst das?",
+  'beta.text': "Diese App ist neu – manches kann sich noch ändern. Funktioniert etwas nicht? Sag es der Organisation.",
 };

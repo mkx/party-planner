@@ -332,4 +332,6 @@ export default {
   'print.print': "Print",
   'print.scan': "Scan to join",
   'print.plusOne': "You may bring one person.",
+  'beta.label': "Beta – what does that mean?",
+  'beta.text': "This app is new – things may still change. Something not working? Tell the organizers.",
 };
