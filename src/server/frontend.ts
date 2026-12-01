@@ -64,7 +64,16 @@ export async function frontend(app: FastifyInstance) {
   });
 
   // Unversioned files (icons for manifest and notifications): revalidated via ETag.
-  await app.register(fastifyStatic, { root: publicDir, prefix: '/static/', index: false, cacheControl: false, setHeaders: (res) => res.setHeader('cache-control', REVALIDATE) });
+  // (In @fastify/static 11 setHeaders also runs for reply.sendFile, so only touch /static/ here.)
+  await app.register(fastifyStatic, {
+    root: publicDir,
+    prefix: '/static/',
+    index: false,
+    cacheControl: false,
+    setHeaders: (reply) => {
+      if (reply.request.url.startsWith('/static/')) reply.header('cache-control', REVALIDATE);
+    },
+  });
 
   // Versioned files. An outdated version in the URL is still answered, but not cached.
   const cacheFor = (v: string) => (v === ASSET_VERSION ? IMMUTABLE : 'no-store');

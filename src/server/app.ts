@@ -39,6 +39,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.setErrorHandler((err: any, _req, reply) => {
     if (err instanceof DomainError) return reply.code(STATUS[err.code] ?? 400).send({ error: err.code, message: err.message });
     if (err.validation) return reply.code(400).send({ error: 'invalid', message: err.message });
+    // Client errors raised by Fastify or plugins (403 path refused, 404, 413 body too large, 415 …)
+    // keep their status; only real failures become 500.
+    const status = Number(err.statusCode);
+    if (status >= 400 && status < 500) return reply.code(status).send({ error: status === 404 ? 'not_found' : status === 403 ? 'forbidden' : 'invalid' });
     app.log.error(err);
     return reply.code(500).send({ error: 'internal' });
   });

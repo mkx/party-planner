@@ -193,3 +193,54 @@ test('caching: HTML revalidated, versioned assets immutable, old versions not ca
   assert.equal((await app.inject({ url: '/static/icons/icon-192.png' })).headers['cache-control'], 'no-cache');
   assert.equal((await app.inject({ url: '/api/admin/series', headers: { 'x-forwarded-user': OWNER } })).headers['cache-control'], 'no-store');
 });
+
+test('static files: no way out of the public folder (encoded or not)', async () => {
+  const { ASSET_VERSION } = await import('../src/server/frontend.ts');
+  const app = buildApp({ svc: new SeriesService(openDb()), ownerEmail: OWNER });
+  const v = ASSET_VERSION;
+  for (const url of [
+    '/static/../package.json',
+    '/static/..%2fpackage.json',
+    '/static/%2e%2e/package.json',
+    '/static/%2e%2e%2fsrc%2fserver%2fapp.ts',
+    '/static/..%5cpackage.json',
+    `/assets/${v}/../../package.json`,
+    `/assets/${v}/%2e%2e/%2e%2e/package.json`,
+    `/assets/${v}/..%2f..%2fpackage.json`,
+    `/assets/${v}/%2e%2e%2f%2e%2e%2fsrc%2fdb%2fschema.sql`,
+  ]) {
+    const res = await app.inject({ url });
+    assert.ok(res.statusCode >= 400, `${url} → ${res.statusCode}`);
+    assert.ok(!res.body.includes('"name": "party-planner"') && !res.body.includes('CREATE TABLE'), `${url} leaked a file`);
+  }
+  // Normal files still work
+  assert.equal((await app.inject({ url: '/static/icons/icon.svg' })).statusCode, 200);
+  assert.equal((await app.inject({ url: `/assets/${v}/js/main.js` })).statusCode, 200);
+});
+
+test('static files over real HTTP: raw traversal paths are refused with 4xx, never 500', async () => {
+  const http = await import('node:http');
+  const app = buildApp({ svc: new SeriesService(openDb()), ownerEmail: OWNER });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const port = (app.server.address() as any).port;
+  const get = (path: string) =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      // raw path, no client-side normalisation
+      http.get({ host: '127.0.0.1', port, path }, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => resolve({ status: res.statusCode!, body }));
+      });
+    });
+  try {
+    for (const path of ['/static/%2e%2e/package.json', '/static/%2e%2e%2fpackage.json', '/static/..%5cpackage.json', '/static/%2e%2e/src/db/schema.sql']) {
+      const r = await get(path);
+      assert.ok(r.status >= 400 && r.status < 500, `${path} → ${r.status}`);
+      assert.ok(!r.body.includes('party-planner') && !r.body.includes('CREATE TABLE'), `${path} leaked`);
+    }
+    const big = await app.inject({ method: 'POST', url: '/api/join/x', headers: { 'x-party-planner': '1', 'content-type': 'application/json' }, payload: '{"a":"' + 'x'.repeat(70 * 1024) + '"}' });
+    assert.equal(big.statusCode, 413, 'too large body is a client error');
+  } finally {
+    await app.close();
+  }
+});
