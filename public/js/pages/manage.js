@@ -58,7 +58,11 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
 
       <${Section} title=${t('manage.share')} open=${series.status === 'preferences'}>
         <${CopyLink} url=${linkFor.join(series.id, view.joinSecret)} label=${t('manage.joinLink')} note=${t('manage.joinLinkNote')} />
-        <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link'))}>
+        <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link', {}))}>
+          ${t('manage.regenerate')}
+        </button>
+        <${CopyLink} url=${linkFor.join(series.id, view.joinPlusSecret)} label=${t('manage.joinLinkPlus')} note=${t('manage.joinLinkPlusNote')} />
+        <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link', { plusOne: true }))}>
           ${t('manage.regenerate')}
         </button>
       <//>
@@ -373,7 +377,10 @@ function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
           <strong>${g.name}</strong>
           ${view.pushDevices?.[g.id] > 0 && html` <span title=${t('guests.pushOn')} aria-label=${t('guests.pushOn')}>🔔</span>`}
           ${g.manual && html` <${Chip} kind="soft">${t('guests.manual')}<//>`}
-          <span class="muted small"> · ${t('guests.summary', { desired: g.desired, want, ifNeeded: g.ranking.length - want })}</span>
+          ${g.companionOf
+            ? html` <${Chip} kind="soft">${t('guests.plusOf', { name: nameOf(view, g.companionOf) })}<//>`
+            : html`${g.companionId && html` <${Chip}>+1 ${nameOf(view, g.companionId)}<//>`}
+                <span class="muted small"> · ${t('guests.summary', { desired: g.desired, want, ifNeeded: g.ranking.length - want })}</span>`}
         </span>
         <span class="row">
           <button class="link small" onClick=${() => onMessage(g.id)}>✉️ ${t('msg.short')}</button>
@@ -392,6 +399,8 @@ function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
         ${view.series.status !== 'preferences' && html`<p class="muted small">${t('guests.prefsLate')}</p>`}
         <${RankingEditor} sessions=${planned} value=${prefs} onChange=${setPrefs} maxPerGuest=${view.series.maxPerGuest} guests=${view.guests} meId=${g.id} minDesired=${0} />
         <button disabled=${d.busy} onClick=${() => d.run(() => call('PUT', `/guests/${g.id}/preferences`, prefs))}>${t('common.save')}</button>
+
+        ${!g.companionOf && html`<${PlusOneAdmin} g=${g} view=${view} call=${call} d=${d} />`}
 
         <h3>${t('guests.reserved')}</h3>
         <p class="muted small">${t('guests.reservedHint')}</p>
@@ -712,5 +721,27 @@ function LiveLineup({ view, call, d }) {
         })}
       </ul>
     <//>
+  `;
+}
+
+/** Organizer: allow a +1 for a guest, or add one for them (e.g. for guests you added yourself). */
+function PlusOneAdmin({ g, view, call, d }) {
+  const [name, setName] = useState('');
+  return html`
+    <h3>+1</h3>
+    <label class="inline">
+      <input type="checkbox" checked=${g.plusOne} onChange=${(e) => d.run(() => call('PUT', `/guests/${g.id}/plus-one`, { allowed: e.target.checked }))} />
+      ${t('guests.plusAllowed')}
+    </label>
+    ${g.companionId
+      ? html`<p class="small">${t('plus.bringing', { name: nameOf(view, g.companionId) })}</p>`
+      : html`<form class="row" onSubmit=${async (e) => {
+          e.preventDefault();
+          await d.run(() => call('PUT', `/guests/${g.id}/companion`, { name: name.trim() }));
+          setName('');
+        }}>
+          <input maxlength="60" placeholder=${t('plus.namePlaceholder')} value=${name} onInput=${(e) => setName(e.target.value)} />
+          <button type="submit" class="small secondary" disabled=${d.busy || !name.trim()}>${t('guests.addPlus')}</button>
+        </form>`}
   `;
 }

@@ -53,6 +53,7 @@ const en: Dict = {
     offer_declined: '{name} declined {date}',
     offer_expired: '{name} let the offer for {date} expire',
     guest_left: '{name} left',
+    companion_added: '{name} joined as +1 of {host}',
     items_released: '{name} no longer brings {items} on {date}',
   },
 };
@@ -86,6 +87,7 @@ const de: Dict = {
     offer_declined: '{name} hat {date} abgelehnt',
     offer_expired: '{name} hat das Angebot für {date} verfallen lassen',
     guest_left: '{name} ist ausgetreten',
+    companion_added: '{name} ist als +1 von {host} dabei',
     items_released: '{name} bringt am {date} nicht mehr mit: {items}',
   },
 };
@@ -119,6 +121,7 @@ const gsw: Dict = {
     offer_declined: '{name} hät {date} abgläh',
     offer_expired: '{name} hät s Aagebot für {date} verfalle laa',
     guest_left: '{name} isch uusträte',
+    companion_added: '{name} isch als +1 vo {host} derbii',
     items_released: '{name} bringt am {date} nüme mit: {items}',
   },
 };
@@ -152,6 +155,7 @@ const fr: Dict = {
     offer_declined: '{name} a refusé {date}',
     offer_expired: '{name} a laissé expirer l’offre pour {date}',
     guest_left: '{name} est parti·e',
+    companion_added: '{name} vient comme +1 de {host}',
     items_released: '{name} n’apporte plus {items} le {date}',
   },
 };
@@ -185,6 +189,7 @@ const it: Dict = {
     offer_declined: '{name} ha rifiutato {date}',
     offer_expired: '{name} ha lasciato scadere l’offerta per {date}',
     guest_left: '{name} è uscito/a',
+    companion_added: '{name} si è aggiunto/a come +1 di {host}',
     items_released: '{name} non porta più {items} il {date}',
   },
 };

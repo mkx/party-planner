@@ -256,3 +256,9 @@ button { border-radius: var(--radius); }
 .s-ink { fill: var(--text); } .s-sage { fill: var(--sage); } .s-paper { fill: var(--bg); }
 
 .desired-box .desired { margin: 8px 0 4px; }
+
+/* +1 */
+.plus-one { border-left: 6px solid var(--cobalt); }
+.plus-one form input { margin: 0; flex: 1; }
+.leave-choice { background: var(--warn-soft); padding: 8px 10px; border-radius: var(--radius); }
+.leave-choice p { margin: 0 0 6px; }

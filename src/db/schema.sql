@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS series (
   status        TEXT NOT NULL DEFAULT 'preferences'
                 CHECK (status IN ('preferences', 'review', 'open', 'finished')),
   join_secret   TEXT NOT NULL, -- shareable link secret, kept readable so organizers can re-copy it
+  join_plus_secret TEXT,       -- second invitation link: guests may bring a +1
   created_at    TEXT NOT NULL
 );
 
@@ -49,6 +50,9 @@ CREATE TABLE IF NOT EXISTS guest (
   claimed_at    TEXT,                        -- manual guest took over via private link
   desired       INTEGER NOT NULL DEFAULT 1,
   above_divider INTEGER NOT NULL DEFAULT 0,
+  plus_one      INTEGER NOT NULL DEFAULT 0, -- may bring a +1 (joined via the +1 link or allowed by organizer)
+  companion_of  TEXT REFERENCES guest(id) ON DELETE CASCADE, -- this guest is the +1 of another guest
+  alone_ok      INTEGER NOT NULL DEFAULT 0, -- with a +1: may be placed alone if only one seat is left
   created_at    TEXT NOT NULL
 );
 

@@ -16,6 +16,10 @@ export interface GuestInput {
   aboveDivider: number;
   /** Soft wish: guest ids they'd like to share a session with. */
   wishes?: string[];
+  /** +1: a companion who always comes along (same dates). Takes a second seat. */
+  companionId?: string;
+  /** With a companion: may the guest be placed alone if only one seat is left? */
+  aloneOk?: boolean;
 }
 
 export interface Reservation {
@@ -105,7 +109,8 @@ export function allocate(input: AllocationInput): AllocationResult {
       if (!active.has(sid)) return;
       const seated = seats[sid]!;
       if (seated.includes(g.id)) return;
-      if (seated.length < byId.get(sid)!.capacity) return; // shouldn't happen
+      const needed = g.companionId && !g.aloneOk ? 2 : 1;
+      if (byId.get(sid)!.capacity - seated.length >= needed) return; // there was room: not waiting
       const list = waitEntries.get(sid) ?? [];
       list.push({ guest: g, pos });
       waitEntries.set(sid, list);
@@ -178,7 +183,8 @@ function runOnce(input: AllocationInput, active: Set<string>, tieKey: Map<string
     };
 
     const next = new Map<string, number>(); // next ranking index to propose to
-    const held = new Map<string, GuestInput[]>(); // tentative holds this round
+    // Tentative holds this round; w = seats taken (2 for a pair, 1 for a single or a split pair).
+    const held = new Map<string, { g: GuestInput; w: number }[]>();
     const free = (sid: string) => cap.get(sid)! - seats.get(sid)!.length;
     let queue = [...candidates];
 
@@ -189,20 +195,33 @@ function runOnce(input: AllocationInput, active: Set<string>, tieKey: Map<string
         const sid = g.ranking[i]!;
         i++;
         if (!active.has(sid) || has(g.id, sid) || free(sid) <= 0) continue;
-        const list = held.get(sid) ?? [];
-        list.push(g);
-        list.sort(cmp(sid));
-        held.set(sid, list);
+        const list = [...(held.get(sid) ?? []), { g, w: 0 }];
+        const order = cmp(sid);
+        list.sort((a, b) => order(a.g, b.g));
+        // Fill by priority: a pair takes two seats, or one if it may split and only one is left.
+        // Whoever doesn't fit (maybe g itself) moves on to their next choice.
+        let room = free(sid);
+        const keep: { g: GuestInput; w: number }[] = [];
+        for (const e of list) {
+          const size = e.g.companionId ? 2 : 1;
+          if (size <= room) keep.push({ g: e.g, w: size });
+          else if (e.g.aloneOk && room >= 1) keep.push({ g: e.g, w: 1 });
+          else {
+            queue.push(e.g);
+            continue;
+          }
+          room -= keep.at(-1)!.w;
+        }
+        held.set(sid, keep);
         next.set(g.id, i);
-        // Over capacity: the lowest-priority holder (maybe g itself) moves on to its next choice.
-        if (list.length > free(sid)) queue.push(list.pop()!);
         break;
       }
     }
 
     for (const [sid, list] of held)
-      for (const g of list) {
+      for (const { g, w } of list) {
         seats.get(sid)!.push(g.id);
+        if (w === 2) seats.get(sid)!.push(g.companionId!);
         count.set(g.id, (count.get(g.id) ?? 0) + 1);
       }
   }

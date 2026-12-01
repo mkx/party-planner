@@ -151,6 +151,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     const s = svc.checkJoin(params(req).seriesId!, body(req).secret);
     const v = svc.view(s.id);
     return {
+      plusOne: s.plusOne,
       series: v.series,
       sessions: v.sessions.map(({ id, startsAt, endsAt, capacity, status, final }) => ({ id, startsAt, endsAt, capacity, status, final })),
       guestCount: v.guests.length,
@@ -159,10 +160,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.post(
     '/api/join/:seriesId',
-    { schema: { body: obj({ secret: str(64), name: str(60), lang: { enum: LANGS } }, ['secret', 'name']) } },
+    { schema: { body: obj({ secret: str(64), name: str(60), lang: { enum: LANGS }, companionName: { type: 'string', maxLength: 60 } }, ['secret', 'name']) } },
     async (req, reply) => {
       const b = body(req);
-      const r = svc.join(params(req).seriesId!, b.secret, b.name, b.lang ?? 'en');
+      const r = svc.join(params(req).seriesId!, b.secret, b.name, b.lang ?? 'en', b.companionName || undefined);
       return reply.code(201).send({ guestId: r.guestId, secret: r.secret });
     },
   );
@@ -182,9 +183,27 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       return guestView(svc, guest.id, guest.series_id);
     });
 
-    g.patch('/', { schema: { body: obj({ lang: { enum: LANGS } }) } }, async (req) => {
-      svc.setLang(me(req).id, body(req).lang);
+    g.patch('/', { schema: { body: obj({ lang: { enum: LANGS }, aloneOk: { type: 'boolean' } }) } }, async (req) => {
+      const b = body(req);
+      if (b.lang) svc.setLang(me(req).id, b.lang);
+      if (b.aloneOk !== undefined) svc.setAloneOk(me(req).id, b.aloneOk);
       return { ok: true };
+    });
+
+    // +1: add, remove, and a personal link for the companion.
+    g.put('/companion', { schema: { body: obj({ name: str(60) }, ['name']) } }, async (req, reply) => {
+      const r = svc.addCompanion(me(req).id, body(req).name);
+      return reply.code(201).send({ guestId: r.guestId });
+    });
+    g.delete('/companion', async (req) => {
+      const c = svc.companionOf(me(req).id);
+      if (c) svc.removeGuest(c.id);
+      return { ok: true };
+    });
+    g.post('/companion/link', async (req) => {
+      const c = svc.companionOf(me(req).id);
+      if (!c) throw new DomainError('not_found', 'no +1');
+      return { secret: svc.regenerateGuestLink(c.id) };
     });
 
     g.delete('/', async (req) => {
@@ -200,7 +219,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     g.post('/sessions/:sid/book', async (req) => ({ state: svc.book(me(req).id, params(req).sid!) }));
 
     g.delete('/sessions/:sid', async (req) => {
-      svc.leave(me(req).id, params(req).sid!);
+      const stay = (req.query as Record<string, string>).companion === 'stay';
+      svc.leave(me(req).id, params(req).sid!, { companion: stay ? 'stay' : 'leave' });
       return { ok: true };
     });
 
@@ -255,6 +275,7 @@ function manageRoutes(
     ...svc.view(seriesOf(req)),
     bring: svc.bring.view(seriesOf(req)),
     joinSecret: svc.joinSecret(seriesOf(req)),
+    joinPlusSecret: svc.joinPlusSecret(seriesOf(req)),
     pushDevices: notifier?.guestDeviceCounts(seriesOf(req)) ?? {},
     // Live proposal with stability per date while the preference round runs.
     live: svc.series(seriesOf(req)).status === 'preferences' ? svc.liveLineup(seriesOf(req)) : null,
@@ -324,7 +345,18 @@ function manageRoutes(
     return { ok: true };
   });
 
-  m.post('/join-link', async (req) => ({ joinSecret: svc.regenerateJoin(seriesOf(req)) }));
+  // Body optional: { plusOne: true } renews the "+1" invitation link instead of the normal one.
+  m.post('/join-link', async (req) => ({
+    joinSecret: svc.regenerateJoin(seriesOf(req), body(req).plusOne === true),
+  }));
+  m.put('/guests/:gid/plus-one', { schema: { body: obj({ allowed: { type: 'boolean' } }, ['allowed']) } }, async (req) => {
+    svc.setPlusOne(guestIn(req), body(req).allowed);
+    return { ok: true };
+  });
+  m.put('/guests/:gid/companion', { schema: { body: obj({ name: str(60) }, ['name']) } }, async (req, reply) => {
+    const r = svc.addCompanion(guestIn(req), body(req).name, { byOrganizer: true });
+    return reply.code(201).send({ guestId: r.guestId, secret: r.secret });
+  });
 
   m.post(
     '/sessions',

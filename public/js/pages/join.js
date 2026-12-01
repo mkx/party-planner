@@ -11,6 +11,7 @@ export function Join({ seriesId, secret, onLang }) {
   const info = useData(() => api('POST', `/api/join/${encodeURIComponent(seriesId)}/info`, { body: { secret } }), [seriesId, secret]);
   const [name, setName] = useState('');
   const [date, setDate] = useState(null);
+  const [companion, setCompanion] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const existing = savedLinks().find((l) => l.kind === 'guest' && l.seriesId === seriesId);
@@ -19,7 +20,7 @@ export function Join({ seriesId, secret, onLang }) {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api('POST', `/api/join/${encodeURIComponent(seriesId)}`, { body: { secret, name: name.trim(), lang: getLang() } });
+      const r = await api('POST', `/api/join/${encodeURIComponent(seriesId)}`, { body: { secret, name: name.trim(), lang: getLang(), ...(companion.trim() ? { companionName: companion.trim() } : {}) } });
       // The date picked here is the guest's first (and in the simple flow only) choice.
       if (date) await guestApi(r.secret)('PUT', '/preferences', { ranking: [{ sessionId: date }], aboveDivider: 1, desired: 1 }).catch(() => {});
       rememberLink({ kind: 'guest', seriesId, title: info.data.series.title, secret: r.secret });
@@ -60,6 +61,11 @@ export function Join({ seriesId, secret, onLang }) {
           <input required maxlength="60" autocomplete="name" value=${name} onInput=${(e) => setName(e.target.value)} />
         </label>
         <p class="muted small">${t('join.nameHint')}</p>
+        ${info.data.plusOne &&
+        html`<label>${t('join.companion')}
+            <input maxlength="60" value=${companion} onInput=${(e) => setCompanion(e.target.value)} />
+          </label>
+          <p class="muted small">${t('join.companionHint')}</p>`}
         ${pickDate &&
         html`<h2 class="simple-title">${t('simple.pickTitle')}</h2>
           <${DateChoice} sessions=${pickable} selected=${date} onSelect=${setDate} />

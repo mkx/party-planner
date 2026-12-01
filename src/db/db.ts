@@ -22,6 +22,10 @@ function migrate(db: DB): void {
     if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   };
   addColumn('session', 'final_at', 'TEXT');
+  addColumn('series', 'join_plus_secret', 'TEXT');
+  addColumn('guest', 'plus_one', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('guest', 'companion_of', 'TEXT REFERENCES guest(id) ON DELETE CASCADE');
+  addColumn('guest', 'alone_ok', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Run fn inside a transaction (re-entrant: nested calls join the outer one). */

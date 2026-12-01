@@ -112,6 +112,20 @@ with one session and no cap.
 - Every event gets its own shape composition, generated from its id:
   large on the sign-up page, as a slim strip on the guest page.
 
+## +1 (linked companion)
+- Two invitation links per event: normal, and "with +1". Guests joining
+  via the +1 link may bring exactly one person (name at sign-up or later);
+  organizers can allow a +1 or add one for any guest.
+- The +1 is a guest of their own ("Dan, +1 of Cleo") and can get a
+  personal link from Cleo (notifications, messages, bring list).
+- Allocation treats the pair as one unit taking two seats; they move on to
+  the next date together if two seats aren't free. "I'd also come alone"
+  lets Cleo take a single last seat.
+- Waitlist: offers only when two seats are free (one if alone is ok);
+  Cleo answers for both; expired pair offers go back together.
+- Cancelling: Cleo chooses "We both cancel" or "Only me – Dan still comes".
+  Removing Cleo from the event removes Dan too.
+
 ## Languages
 English, German (Swiss conventions), Swiss German (dialect), French, Italian.
 Mobile first.

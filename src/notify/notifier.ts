@@ -302,6 +302,7 @@ export class Notifier {
         : '');
     return {
       items,
+      host: p.hostName ?? '',
       series: o.title,
       date: session ? fmtDate(session.starts_at, lang) : '',
       until: until ? fmtDate(until, lang) : '',

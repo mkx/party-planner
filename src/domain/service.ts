@@ -51,10 +51,12 @@ export class SeriesService {
     return s;
   }
 
-  checkJoin(seriesId: string, secret: string): Row {
+  /** Either invitation link works; `plusOne` says whether it was the one that allows a +1. */
+  checkJoin(seriesId: string, secret: string): Row & { plusOne: boolean } {
     const s = this.series(seriesId);
-    if (!safeEqual(s.join_secret, secret)) throw new DomainError('forbidden');
-    return s;
+    if (safeEqual(s.join_secret, secret)) return { ...s, plusOne: false };
+    if (s.join_plus_secret && safeEqual(s.join_plus_secret, secret)) return { ...s, plusOne: true };
+    throw new DomainError('forbidden');
   }
 
   guestByToken(secret: string): Row {
@@ -91,8 +93,8 @@ export class SeriesService {
     const id = newId();
     const joinSecret = newSecret();
     this.run(
-      `INSERT INTO series (id, title, description, capacity, min_to_run, max_per_guest, deadline, offer_hours, join_secret, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO series (id, title, description, capacity, min_to_run, max_per_guest, deadline, offer_hours, join_secret, join_plus_secret, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.title,
       input.description ?? '',
@@ -102,6 +104,7 @@ export class SeriesService {
       input.deadline ?? null,
       input.offerHours ?? 24,
       joinSecret,
+      newSecret(),
       this.now(),
     );
     return { id, joinSecret };
@@ -141,14 +144,23 @@ export class SeriesService {
     return this.series(seriesId).join_secret;
   }
 
+  /** Secret of the "+1" invitation link (created on first use for older events). */
+  joinPlusSecret(seriesId: string): string {
+    const s = this.series(seriesId);
+    if (s.join_plus_secret) return s.join_plus_secret;
+    const secret = newSecret();
+    this.run('UPDATE series SET join_plus_secret = ? WHERE id = ?', secret, seriesId);
+    return secret;
+  }
+
   listCohosts(seriesId: string): Row[] {
     return this.all('SELECT id, label, created_at, revoked_at FROM cohost WHERE series_id = ? ORDER BY created_at', seriesId);
   }
 
-  regenerateJoin(seriesId: string): string {
+  regenerateJoin(seriesId: string, plusOne = false): string {
     this.series(seriesId);
     const secret = newSecret();
-    this.run('UPDATE series SET join_secret = ? WHERE id = ?', secret, seriesId);
+    this.run(`UPDATE series SET ${plusOne ? 'join_plus_secret' : 'join_secret'} = ? WHERE id = ?`, secret, seriesId);
     return secret;
   }
 
@@ -207,12 +219,48 @@ export class SeriesService {
 
   // ───────────────────────── guests ─────────────────────────
 
-  join(seriesId: string, joinSecret: string, name: string, lang = 'en'): { guestId: string; secret: string } {
-    const s = this.checkJoin(seriesId, joinSecret);
-    if (s.status === 'finished') throw new DomainError('closed');
-    const r = this.insertGuest(seriesId, name, lang, false);
-    this.notifyOrganizers(seriesId, 'guest_joined', { guestId: r.guestId, name: r.name });
-    return { guestId: r.guestId, secret: r.secret };
+  join(seriesId: string, joinSecret: string, name: string, lang = 'en', companionName?: string): { guestId: string; secret: string } {
+    return tx(this.db, () => {
+      const s = this.checkJoin(seriesId, joinSecret);
+      if (s.status === 'finished') throw new DomainError('closed');
+      if (companionName && !s.plusOne) throw new DomainError('forbidden', 'this link does not allow a +1');
+      const r = this.insertGuest(seriesId, name, lang, false);
+      if (s.plusOne) this.run('UPDATE guest SET plus_one = 1 WHERE id = ?', r.guestId);
+      this.notifyOrganizers(seriesId, 'guest_joined', { guestId: r.guestId, name: r.name });
+      if (companionName?.trim()) this.addCompanion(r.guestId, companionName);
+      return { guestId: r.guestId, secret: r.secret };
+    });
+  }
+
+  // ───────────────────────── +1 companions ─────────────────────────
+
+  companionOf(hostId: string): Row | undefined {
+    return this.one('SELECT * FROM guest WHERE companion_of = ?', hostId);
+  }
+
+  /** Add the +1 of a guest (exactly one). Organizers may add one for any guest. */
+  addCompanion(hostId: string, name: string, opts: { byOrganizer?: boolean } = {}): { guestId: string; secret: string } {
+    return tx(this.db, () => {
+      const host = this.guest(hostId);
+      if (host.companion_of) throw new DomainError('invalid', 'a +1 cannot bring a +1');
+      if (!host.plus_one && !opts.byOrganizer) throw new DomainError('forbidden', 'no +1 allowed');
+      if (this.companionOf(hostId)) throw new DomainError('invalid', 'already has a +1');
+      const r = this.insertGuest(host.series_id, name, host.lang, false);
+      this.run('UPDATE guest SET companion_of = ?, desired = ? WHERE id = ?', hostId, host.desired, r.guestId);
+      if (opts.byOrganizer) this.run('UPDATE guest SET plus_one = 1 WHERE id = ?', hostId);
+      this.notifyOrganizers(host.series_id, 'companion_added', { guestId: r.guestId, name: r.name, hostName: host.name });
+      return { guestId: r.guestId, secret: r.secret };
+    });
+  }
+
+  setPlusOne(guestId: string, allowed: boolean): void {
+    const g = this.guest(guestId);
+    if (g.companion_of) throw new DomainError('invalid');
+    this.run('UPDATE guest SET plus_one = ? WHERE id = ?', allowed ? 1 : 0, guestId);
+  }
+
+  setAloneOk(guestId: string, ok: boolean): void {
+    this.run('UPDATE guest SET alone_ok = ? WHERE id = ?', ok ? 1 : 0, guestId);
   }
 
   addManualGuest(seriesId: string, name: string, lang = 'en'): { guestId: string; secret: string } {
@@ -268,6 +316,8 @@ export class SeriesService {
   removeGuest(guestId: string): void {
     tx(this.db, () => {
       const g = this.guest(guestId);
+      const companion = this.companionOf(guestId);
+      if (companion) this.removeGuest(companion.id); // a +1 leaves with the guest who brought them
       const held = this.all("SELECT session_id FROM seat WHERE guest_id = ? AND state != 'waitlist'", guestId);
       this.run('DELETE FROM guest WHERE id = ?', guestId);
       for (const h of held) this.fillSeats(h.session_id);
@@ -334,7 +384,10 @@ export class SeriesService {
       "SELECT * FROM session WHERE series_id = ? AND status IN ('planned', 'dropped') ORDER BY starts_at",
       seriesId,
     ).filter((x) => x.status === 'planned' || !x.final_at);
-    const guests = this.all('SELECT * FROM guest WHERE series_id = ? ORDER BY created_at', seriesId);
+    const all = this.all('SELECT * FROM guest WHERE series_id = ? ORDER BY created_at', seriesId);
+    // A +1 is not allocated on their own: they come with the guest who brings them.
+    const companions = new Map(all.filter((g) => g.companion_of).map((g) => [g.companion_of as string, g.id as string]));
+    const guests = all.filter((g) => !g.companion_of);
     const rankings = this.all(
       'SELECT r.* FROM ranking r JOIN guest g ON g.id = r.guest_id WHERE g.series_id = ? ORDER BY r.guest_id, r.pos',
       seriesId,
@@ -361,6 +414,8 @@ export class SeriesService {
         aboveDivider: g.above_divider,
         ranking: rankings.filter((r) => r.guest_id === g.id).map((r) => r.session_id),
         wishes: wishes.filter((w) => w.guest_id === g.id).map((w) => w.other_guest_id),
+        companionId: companions.get(g.id),
+        aloneOk: !!g.alone_ok,
       })),
       reservations: [
         ...reservations.map((r) => ({ guestId: r.guest_id as string, sessionId: r.session_id as string })),
@@ -444,7 +499,8 @@ export class SeriesService {
         // Would anyone seated here still get a higher-ranked date that is not decided yet?
         for (const gid of seats) {
           if (reserved.has(`${gid}:${x.id}`)) continue; // placed there by an organizer
-          const g = guestById.get(gid)!;
+          const g = guestById.get(gid);
+          if (!g) continue; // a +1: follows the guest who brings them
           const pos = g.ranking.indexOf(x.id);
           for (const y of g.ranking.slice(0, Math.max(pos, 0))) {
             if (finals.has(y) || (r0.seats[y] ?? []).includes(gid)) continue;
@@ -617,9 +673,16 @@ export class SeriesService {
       if (this.one('SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId))
         throw new DomainError('invalid', 'already booked or waitlisted');
       const now = this.now();
+      // A +1 not yet in this date comes along: the pair needs two seats (one if alone is ok).
+      const comp = this.companionOf(guestId);
+      const compComes = comp && !this.one('SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ?', comp.id, sessionId) ? comp : null;
+      const free = this.freeSeats(x);
+      const fits = compComes ? free >= 2 || (!!g.alone_ok && free >= 1) : free > 0;
       // Direct booking only if no eligible guest is waiting ahead (those at their max don't block).
-      if (this.freeSeats(x) > 0 && this.seatsHeld(guestId) < s.max_per_guest && this.eligibleWaiting(sessionId, s.max_per_guest) === 0) {
+      if (fits && this.seatsHeld(guestId) < s.max_per_guest && this.eligibleWaiting(sessionId, s.max_per_guest, free) === 0) {
         this.run("INSERT INTO seat (guest_id, session_id, state, updated_at) VALUES (?, ?, 'confirmed', ?)", guestId, sessionId, now);
+        if (compComes && free >= 2)
+          this.run("INSERT INTO seat (guest_id, session_id, state, updated_at) VALUES (?, ?, 'confirmed', ?)", compComes.id, sessionId, now);
         this.notifyOrganizers(s.id, 'seat_booked', { guestId, sessionId });
         return 'confirmed';
       }
@@ -637,11 +700,22 @@ export class SeriesService {
     });
   }
 
-  /** Guest leaves a seat, offer or waitlist. */
-  leave(guestId: string, sessionId: string): void {
+  /**
+   * Guest leaves a seat, offer or waitlist. A guest who brought a +1 decides whether the +1
+   * leaves too (`companion: 'leave'`, default) or keeps their seat (`'stay'`).
+   */
+  leave(guestId: string, sessionId: string, opts: { companion?: 'leave' | 'stay' } = {}): void {
     tx(this.db, () => {
       const seat = this.one('SELECT * FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
       if (!seat) return;
+      const comp = this.companionOf(guestId);
+      if (comp && (opts.companion ?? 'leave') === 'leave') {
+        const cs = this.one('SELECT state FROM seat WHERE guest_id = ? AND session_id = ?', comp.id, sessionId);
+        if (cs) {
+          this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', comp.id, sessionId);
+          dropClaims(this.db, comp.id, sessionId, this.now());
+        }
+      }
       this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
       dropClaims(this.db, guestId, sessionId, this.now());
       if (seat.state !== 'waitlist') {
@@ -658,12 +732,19 @@ export class SeriesService {
       const seat = this.one("SELECT * FROM seat WHERE guest_id = ? AND session_id = ? AND state = 'offered'", guestId, sessionId);
       if (!seat) throw new DomainError('not_found', 'no open offer');
       if (new Date(seat.offer_expires) <= this.clock()) throw new DomainError('expired', 'offer expired');
+      const g = this.guest(guestId);
+      if (g.companion_of && this.one("SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ? AND state = 'offered'", g.companion_of, sessionId))
+        throw new DomainError('forbidden', 'the guest who brings you answers this offer');
+      const comp = this.companionOf(guestId);
+      const compOffered = comp && this.one("SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ? AND state = 'offered'", comp.id, sessionId);
       const x = this.session(sessionId);
       if (accept) {
-        this.run("UPDATE seat SET state = 'confirmed', offer_expires = NULL, wait_pos = NULL, updated_at = ? WHERE guest_id = ? AND session_id = ?", this.now(), guestId, sessionId);
+        for (const id of [guestId, ...(compOffered ? [comp!.id] : [])])
+          this.run("UPDATE seat SET state = 'confirmed', offer_expires = NULL, wait_pos = NULL, updated_at = ? WHERE guest_id = ? AND session_id = ?", this.now(), id, sessionId);
         this.notifyOrganizers(x.series_id, 'offer_accepted', { guestId, sessionId });
         return 'confirmed';
       }
+      if (compOffered) this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', comp!.id, sessionId);
       this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId);
       this.notifyOrganizers(x.series_id, 'offer_declined', { guestId, sessionId });
       this.fillSeats(sessionId);
@@ -690,7 +771,14 @@ export class SeriesService {
   /** Scheduler: expired offers go to the back of the waitlist and the seat moves on. Returns count. */
   expireOffers(): number {
     return tx(this.db, () => {
-      const expired = this.all("SELECT * FROM seat WHERE state = 'offered' AND offer_expires <= ?", this.now());
+      const rows = this.all(
+        "SELECT st.*, g.companion_of FROM seat st JOIN guest g ON g.id = st.guest_id WHERE st.state = 'offered' AND st.offer_expires <= ?",
+        this.now(),
+      );
+      // A +1's offer belongs to the guest who brings them: it simply goes away.
+      const isCompanionOffer = (e: Row) => e.companion_of && rows.some((r) => r.guest_id === e.companion_of && r.session_id === e.session_id);
+      for (const e of rows.filter(isCompanionOffer)) this.run('DELETE FROM seat WHERE guest_id = ? AND session_id = ?', e.guest_id, e.session_id);
+      const expired = rows.filter((e) => !isCompanionOffer(e));
       for (const e of expired) {
         this.run(
           "UPDATE seat SET state = 'waitlist', offer_expires = NULL, wait_pos = ?, updated_at = ? WHERE guest_id = ? AND session_id = ?",
@@ -708,10 +796,14 @@ export class SeriesService {
     });
   }
 
-  private eligibleWaiting(sessionId: string, max: number): number {
-    return this.all("SELECT guest_id FROM seat WHERE session_id = ? AND state = 'waitlist'", sessionId).filter(
-      (w) => this.seatsHeld(w.guest_id) < max,
-    ).length;
+  /** Waiting guests who could take the free seats now (at their max or a pair that doesn't fit: not counted). */
+  private eligibleWaiting(sessionId: string, max: number, free = Infinity): number {
+    return this.all("SELECT guest_id FROM seat WHERE session_id = ? AND state = 'waitlist'", sessionId).filter((w) => {
+      if (this.seatsHeld(w.guest_id) >= max) return false;
+      const comp = this.companionOf(w.guest_id);
+      const pair = comp && !this.one('SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ?', comp.id, sessionId);
+      return !pair || free >= 2 || !!this.guest(w.guest_id).alone_ok;
+    }).length;
   }
 
   private nextWaitPos(sessionId: string): number {
@@ -738,6 +830,11 @@ export class SeriesService {
       if (free <= 0) break;
       if (skip.has(w.guest_id)) continue;
       if (this.seatsHeld(w.guest_id) >= s.max_per_guest) continue;
+      // A pair waits together: offer two seats, or one if the guest would also come alone.
+      const comp = this.companionOf(w.guest_id);
+      const compComes = comp && !this.one('SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ?', comp.id, sessionId) ? comp : null;
+      const aloneOk = !!this.guest(w.guest_id).alone_ok;
+      if (compComes && free < 2 && !aloneOk) continue; // keeps its place; someone smaller may get this seat
       this.run(
         "UPDATE seat SET state = 'offered', offer_expires = ?, updated_at = ? WHERE guest_id = ? AND session_id = ?",
         expires,
@@ -746,6 +843,16 @@ export class SeriesService {
         sessionId,
       );
       free--;
+      if (compComes && free >= 1) {
+        this.run(
+          "INSERT INTO seat (guest_id, session_id, state, offer_expires, updated_at) VALUES (?, ?, 'offered', ?, ?)",
+          compComes.id,
+          sessionId,
+          expires,
+          this.now(),
+        );
+        free--;
+      }
       const payload = { sessionId, guestId: w.guest_id, expires };
       if (w.manual && !w.claimed_at) this.notifyOrganizers(s.id, 'offer_for_manual_guest', payload);
       else this.notifyGuest(s.id, w.guest_id, 'seat_offered', payload);
@@ -855,7 +962,10 @@ export class SeriesService {
   view(seriesId: string) {
     const s = this.series(seriesId);
     const sessions = this.all("SELECT * FROM session WHERE series_id = ? AND status != 'cancelled' ORDER BY starts_at", seriesId);
-    const guests = this.all('SELECT id, name, manual, claimed_at, desired, above_divider FROM guest WHERE series_id = ? ORDER BY created_at', seriesId);
+    const guests = this.all(
+      'SELECT id, name, manual, claimed_at, desired, above_divider, plus_one, companion_of, alone_ok FROM guest WHERE series_id = ? ORDER BY created_at',
+      seriesId,
+    );
     const rankings = this.all(
       'SELECT r.* FROM ranking r JOIN guest g ON g.id = r.guest_id WHERE g.series_id = ? ORDER BY r.pos',
       seriesId,
@@ -906,6 +1016,10 @@ export class SeriesService {
         id: g.id,
         name: g.name,
         manual: !!g.manual && !g.claimed_at,
+        plusOne: !!g.plus_one,
+        companionOf: g.companion_of ?? null,
+        companionId: guests.find((c) => c.companion_of === g.id)?.id ?? null,
+        aloneOk: !!g.alone_ok,
         desired: g.desired,
         ranking: rankings
           .filter((k) => k.guest_id === g.id)

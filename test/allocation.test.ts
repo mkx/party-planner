@@ -196,3 +196,57 @@ test('of two dates below the minimum, the less wanted one is dropped first', () 
   assert.deepEqual(r.dropped, ['s1']);
   assert.deepEqual(r.seats.s2!.sort(), ['anna', 'ben']);
 });
+
+// ───────── +1 companions ─────────
+
+test('a pair is placed together and takes two seats', () => {
+  const r = allocate({
+    ...base,
+    sessions: sessions(1, 3),
+    guests: [guest('anna', ['s1'], { companionId: 'ben' }), guest('cleo', ['s1'])],
+  });
+  assert.deepEqual(r.seats.s1!.sort(), ['anna', 'ben', 'cleo']);
+});
+
+test('a pair never splits unless allowed; it waits together', () => {
+  const twoDates = [
+    { id: 's1', capacity: 2, start: '2027-01-01T19:00' },
+    { id: 's2', capacity: 2, start: '2027-01-02T19:00' },
+  ];
+  const r = allocate({
+    ...base,
+    sessions: twoDates,
+    guests: [guest('solo', ['s1']), guest('anna', ['s1'], { companionId: 'ben' })],
+  });
+  assert.deepEqual(r.seats.s1, ['solo'], 'one seat left – pair does not fit');
+  assert.deepEqual(r.waitlists.s1, ['anna']);
+  assert.equal(r.unmet.anna, 1);
+
+  const split = allocate({
+    ...base,
+    sessions: twoDates,
+    guests: [guest('solo', ['s1']), guest('anna', ['s1'], { companionId: 'ben', aloneOk: true })],
+  });
+  assert.deepEqual(split.seats.s1!.sort(), ['anna', 'solo'], 'Anna comes alone');
+});
+
+test('a pair that does not fit moves on to its next date; singles fill the last seats', () => {
+  const r = allocate({
+    ...base,
+    sessions: [
+      { id: 's1', capacity: 3, start: '2027-01-01T19:00' },
+      { id: 's2', capacity: 4, start: '2027-01-02T19:00' },
+    ],
+    guests: [
+      guest('a', ['s1']),
+      guest('b', ['s1']),
+      guest('pair', ['s1', 's2'], { companionId: 'plus' }),
+      guest('c', ['s1']),
+    ],
+    seed: 3,
+  });
+  assert.equal(r.seats.s1!.length, 3);
+  assert.ok(!r.seats.s1!.includes('pair') || r.seats.s1!.includes('plus'), 'never half a pair');
+  const pairWhere = r.seats.s1!.includes('pair') ? 's1' : 's2';
+  assert.ok(r.seats[pairWhere]!.includes('plus'));
+});

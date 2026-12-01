@@ -62,6 +62,8 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
   };
   // A seat on a date that was fixed early (while the other dates are still open).
   const hasSeat = me.seats.some((x) => x.state === 'confirmed');
+  const meRow = view.guests.find((g) => g.id === me.id);
+  const isCompanion = !!meRow?.companionOf; // a +1: the guest who brings them picks the dates
   const toSimple = () => {
     if (needsFullView(view) && !confirm(t('simple.backConfirm'))) return;
     setAdvanced(false);
@@ -84,7 +86,8 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
       <${Offers} view=${view} call=${call} d=${d} />
       <${PushCard} call=${call} lang=${lang} prominent=${true} />
 
-      ${series.status === 'preferences' &&
+      ${isCompanion && html`<${CompanionNote} view=${view} call=${call} d=${d} />`}
+      ${!isCompanion && series.status === 'preferences' &&
       (advanced
         ? html`${hasSeat && html`<${MySessions} view=${view} />`}
             <${MyPreferences} view=${view} call=${call} d=${d} />
@@ -93,11 +96,12 @@ export function Guest({ token, lang, onLang: chooseLang, adoptLang }) {
           ? html`<${SimpleBooking} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`
           : html`<${SimplePick} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
       ${series.status === 'review' && html`<p class="notice">${t('guest.review')}</p>`}
-      ${series.status === 'open' &&
+      ${!isCompanion && series.status === 'open' &&
       (advanced
         ? html`<${MySessions} view=${view} />
             <p><button class="link small" onClick=${toSimple}>← ${t('simple.back')}</button></p>`
         : html`<${SimpleBooking} view=${view} call=${call} d=${d} onMore=${() => setAdvanced(true)} />`)}
+      ${!isCompanion && meRow?.plusOne && html`<${PlusOneCard} view=${view} call=${call} d=${d} />`}
 
       ${advanced || details
         ? html`<${Section} title=${t('guest.sessions')}>
@@ -147,17 +151,21 @@ function NewGuestNotice({ token, onDone }) {
 function Offers({ view, call, d }) {
   const offers = view.me.seats.filter((s) => s.state === 'offered');
   if (!offers.length) return null;
+  const host = view.guests.find((g) => g.id === view.me.id)?.companionOf;
   return offers.map((o) => {
     const s = view.sessions.find((x) => x.id === o.sessionId);
+    const hostDecides = host && s.offered.some((x) => x.guestId === host);
     return html`
       <div class="offer" key=${o.sessionId}>
         <strong>${t('offer.title')}</strong>
         <p>${sessionLabel(s)}</p>
         <p class="small">${t('offer.until', { date: fmtDateTime(o.expires), rel: fmtRelative(o.expires) })}</p>
-        <div class="row">
+        ${hostDecides
+          ? html`<p class="small">${t('plus.hostDecides', { host: nameOf(view, host) })}</p>`
+          : html`<div class="row">
           <button disabled=${d.busy} onClick=${() => d.run(() => call('POST', `/sessions/${s.id}/offer`, { accept: true }))}>${t('offer.accept')}</button>
           <button class="secondary" disabled=${d.busy} onClick=${() => d.run(() => call('POST', `/sessions/${s.id}/offer`, { accept: false }))}>${t('offer.decline')}</button>
-        </div>
+        </div>`}
       </div>
     `;
   });
@@ -258,7 +266,7 @@ function SessionCard({ s, view, call, d }) {
           ${!seat && (free <= 0 || atMax) && html`<button class="secondary" disabled=${d.busy} onClick=${() => act(() => call('POST', `/sessions/${s.id}/book`))}>${t('session.joinWaitlist')}</button>`}
  ${seat?.state === 'confirmed' && html`<span class="ok">✓ ${t('seat.confirmed')}</span>
             <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
-            <button class="secondary" disabled=${d.busy} onClick=${() => confirm(t('session.leaveConfirm')) && act(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leave')}</button>`}
+            <${LeaveButton} view=${view} session=${s} call=${call} d=${d} />`}
           ${seat?.state === 'waitlist' && html`<span>${t('seat.waitlist', { pos: seat.position })}</span>
             <button class="secondary" disabled=${d.busy} onClick=${() => act(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leaveWaitlist')}</button>`}
           ${seat?.state === 'offered' && html`<span class="ok">${t('seat.offered')}</span>`}
@@ -380,8 +388,7 @@ function SimpleBooking({ view, call, d, onMore }) {
             <span class="date-card-label">${sessionLabel(s)}</span>
             <span class="row">
               <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
-              <button class="link small" disabled=${d.busy}
-                onClick=${() => confirm(t('session.leaveConfirm')) && d.run(() => call('DELETE', `/sessions/${s.id}`))}>${t('session.leave')}</button>
+              <${LeaveButton} view=${view} session=${s} call=${call} d=${d} link=${true} />
             </span>
           </div>
           <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
@@ -465,4 +472,87 @@ function ClaimNote({ item, note, call, d }) {
   const save = () => v.trim() !== note && d.run(() => call('PUT', `/items/${item.id}/claim`, { note: v.trim() }));
   return html`<input class="bring-note" maxlength="80" placeholder=${t('bring.notePlaceholder')} value=${v}
     onInput=${(e) => setV(e.target.value)} onBlur=${save} onKeyDown=${(e) => e.key === 'Enter' && e.target.blur()} />`;
+}
+
+// ───────────────────────── +1 ─────────────────────────
+
+/** "Cancel my seat" – if the guest's +1 is on this date too, ask whether they still come. */
+function LeaveButton({ view, session: s, call, d, link = false }) {
+  const [asking, setAsking] = useState(false);
+  const compId = view.guests.find((g) => g.id === view.me.id)?.companionId;
+  const compHere = compId && (s.confirmed.includes(compId) || s.offered.some((o) => o.guestId === compId));
+  const leave = (companion) => d.run(() => call('DELETE', `/sessions/${s.id}${companion === 'stay' ? '?companion=stay' : ''}`));
+  const start = () => {
+    if (compHere) setAsking(true);
+    else if (confirm(t('session.leaveConfirm'))) leave('leave');
+  };
+  if (asking) {
+    const name = nameOf(view, compId);
+    return html`<div class="leave-choice">
+      <p class="small">${t('plus.leaveQuestion', { name })}</p>
+      <div class="row">
+        <button class="small danger" disabled=${d.busy} onClick=${() => leave('leave')}>${t('plus.leaveBoth')}</button>
+        <button class="small secondary" disabled=${d.busy} onClick=${() => leave('stay')}>${t('plus.leaveOnlyMe', { name })}</button>
+        <button class="link small" onClick=${() => setAsking(false)}>${t('common.back')}</button>
+      </div>
+    </div>`;
+  }
+  return html`<button class=${link ? 'link small' : 'secondary'} disabled=${d.busy} onClick=${start}>${t('session.leave')}</button>`;
+}
+
+/** The guest's +1: add, own link, "I'd also come alone", remove. */
+function PlusOneCard({ view, call, d }) {
+  const me = view.guests.find((g) => g.id === view.me.id);
+  const comp = me.companionId && view.guests.find((g) => g.id === me.companionId);
+  const [name, setName] = useState('');
+  const [link, setLink] = useState(null);
+  if (!comp)
+    return html`<div class="card plus-one">
+      <strong>${t('plus.addTitle')}</strong>
+      <p class="muted small">${t('plus.addHint')}</p>
+      <form class="row" onSubmit=${async (e) => {
+        e.preventDefault();
+        await d.run(() => call('PUT', '/companion', { name: name.trim() }));
+        setName('');
+      }}>
+        <input maxlength="60" placeholder=${t('plus.namePlaceholder')} value=${name} onInput=${(e) => setName(e.target.value)} />
+        <button type="submit" class="small" disabled=${d.busy || !name.trim()}>${t('plus.add')}</button>
+      </form>
+    </div>`;
+  return html`<div class="card plus-one">
+    <strong>${t('plus.title')}</strong>
+    <p>${t('plus.bringing', { name: comp.name })}</p>
+    <label class="inline">
+      <input type="checkbox" checked=${me.aloneOk} onChange=${(e) => d.run(() => call('PATCH', '/', { aloneOk: e.target.checked }))} />
+      ${t('plus.aloneOk')}
+    </label>
+    ${link
+      ? html`<${CopyLink} url=${linkFor.guest(link)} label=${t('plus.link', { name: comp.name })} note=${t('plus.linkNote', { name: comp.name })} />`
+      : html`<p><button class="secondary small" disabled=${d.busy}
+          onClick=${async () => setLink((await d.run(() => call('POST', '/companion/link'), { reload: false })).secret)}>${t('plus.linkButton', { name: comp.name })}</button></p>`}
+    <button class="link small danger" disabled=${d.busy}
+      onClick=${() => confirm(t('plus.removeConfirm', { name: comp.name })) && d.run(() => call('DELETE', '/companion'))}>${t('plus.remove', { name: comp.name })}</button>
+  </div>`;
+}
+
+/** Page of a +1: the guest who brings them picks the dates. */
+function CompanionNote({ view, call, d }) {
+  const host = view.guests.find((g) => g.id === view.guests.find((x) => x.id === view.me.id).companionOf);
+  const mine = view.me.seats.filter((x) => x.state === 'confirmed').map((x) => view.sessions.find((s) => s.id === x.sessionId));
+  return html`<div class="simple">
+    <p class="notice">${t('plus.companionNote', { host: host?.name ?? '?' })}</p>
+    ${mine.length > 0 &&
+    html`<h2 class="simple-title">${t('simple.yourDate')}</h2>
+      ${mine.map(
+        (s) => html`<div key=${s.id}><div class="date-card on static">
+          <span class="date-card-check">✓</span>
+          <span class="date-card-label">${sessionLabel(s)}</span>
+          <span class="row">
+            <button class="secondary small" onClick=${() => downloadIcs(s, view.series)}>📅 ${t('seat.addCalendar')}</button>
+            <${LeaveButton} view=${view} session=${s} call=${call} d=${d} link=${true} />
+          </span>
+        </div>
+        <${BringList} view=${view} sessionId=${s.id} call=${call} d=${d} interactive=${true} /></div>`,
+      )}`}
+  </div>`;
 }

@@ -277,7 +277,12 @@ export function interestFor(view, sessionId) {
   const ifNeeded = [];
   for (const g of view.guests) {
     const r = g.ranking.find((x) => x.sessionId === sessionId);
-    if (r) (r.ifNeeded ? ifNeeded : want).push(g);
+    if (!r) continue;
+    const list = r.ifNeeded ? ifNeeded : want;
+    list.push(g);
+    // A +1 comes along wherever the guest who brings them goes.
+    const c = g.companionId && view.guests.find((x) => x.id === g.companionId);
+    if (c) list.push(c);
   }
   return { want, ifNeeded };
 }
