@@ -126,6 +126,22 @@ with one session and no cap.
 - Cancelling: Cleo chooses "We both cancel" or "Only me – Dan still comes".
   Removing Cleo from the event removes Dan too.
 
+## Further invitation links (e.g. only some dates)
+- Besides the two standard links, any number of further links per event,
+  each with a name (organizers only), "+1 allowed", and either all dates
+  (also later ones) or only chosen dates.
+- Guests remember the link they joined through; their +1 inherits it.
+- A date-limited guest sees only the link's dates (plus any date where they
+  have a seat, waitlist place or reservation) and only guests of those
+  dates (plus their own +1/host); rankings and wishes of others are cut to
+  that. Join page, guest page, preferences, booking and bring list are all
+  filtered on the server; other guests still see everyone.
+- New dates are not added automatically: tick the links when adding a date.
+- Unticking a date removes the link's guests' preferences for it (order and
+  "only if needed" kept); seats and waitlist places stay.
+- "Deactivate" stops new sign-ups (joined guests keep their dates); "New
+  address" replaces the secret. Guest list shows "via <link name>".
+
 ## QR codes & printable invitation
 - "QR code" button (shown only on tap) for both invitation links, a
   guest's own personal link, links for guests added by organizers, and the

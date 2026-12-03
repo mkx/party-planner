@@ -178,11 +178,17 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.post('/api/join/:seriesId/info', { schema: { body: obj({ secret: str(64) }, ['secret']) } }, async (req) => {
     const s = svc.checkJoin(params(req).seriesId!, body(req).secret);
     const v = svc.view(s.id);
+    // A date-limited link shows only its dates, and counts only guests interested in those.
+    const only = svc.linkSessions(s.linkId);
+    const sessions = only ? v.sessions.filter((x) => only.has(x.id)) : v.sessions;
+    const guestCount = only
+      ? v.guests.filter((g) => g.ranking.some((r) => only.has(r.sessionId)) || sessions.some((x) => seatedIn(x, g.id))).length
+      : v.guests.length;
     return {
       plusOne: s.plusOne,
       series: v.series,
-      sessions: v.sessions.map(({ id, startsAt, endsAt, capacity, status, final }) => ({ id, startsAt, endsAt, capacity, status, final })),
-      guestCount: v.guests.length,
+      sessions: sessions.map(({ id, startsAt, endsAt, capacity, status, final }) => ({ id, startsAt, endsAt, capacity, status, final })),
+      guestCount,
     };
   });
 
@@ -301,6 +307,7 @@ function manageRoutes(
 
   m.get('', async (req) => ({
     ...svc.view(seriesOf(req)),
+    links: svc.listLinks(seriesOf(req)),
     bring: svc.bring.view(seriesOf(req)),
     joinSecret: svc.joinSecret(seriesOf(req)),
     joinPlusSecret: svc.joinPlusSecret(seriesOf(req)),
@@ -378,6 +385,35 @@ function manageRoutes(
   m.post('/join-link', async (req) => ({
     joinSecret: svc.regenerateJoin(seriesOf(req), body(req).plusOne === true),
   }));
+
+  // Further invitation links: name, +1 allowed, all dates (sessionIds null) or only chosen dates.
+  const linkBody = (required: string[]) => ({
+    schema: {
+      body: obj(
+        {
+          label: { type: 'string', maxLength: 60 },
+          plusOne: { type: 'boolean' },
+          sessionIds: { type: ['array', 'null'], maxItems: 200, items: str(32) },
+        },
+        required,
+      ),
+    },
+  });
+  const linkIn = (req: FastifyRequest) => params(req).lid!;
+  m.post('/links', linkBody(['label', 'plusOne', 'sessionIds']), async (req, reply) => {
+    const b = body(req);
+    return reply.code(201).send(svc.createLink(seriesOf(req), { label: b.label, plusOne: b.plusOne, sessionIds: b.sessionIds }));
+  });
+  m.patch('/links/:lid', linkBody([]), async (req) => {
+    svc.updateLink(seriesOf(req), linkIn(req), body(req));
+    return { ok: true };
+  });
+  m.post('/links/:lid/regenerate', async (req) => ({ secret: svc.regenerateLink(seriesOf(req), linkIn(req)) }));
+  m.post('/links/:lid/revoke', async (req) => {
+    svc.revokeLink(seriesOf(req), linkIn(req));
+    return { ok: true };
+  });
+
   m.put('/guests/:gid/plus-one', { schema: { body: obj({ allowed: { type: 'boolean' } }, ['allowed']) } }, async (req) => {
     svc.setPlusOne(guestIn(req), body(req).allowed);
     return { ok: true };
@@ -389,7 +425,14 @@ function manageRoutes(
 
   m.post(
     '/sessions',
-    { schema: { body: obj({ startsAt: dt, endsAt: dt, capacity: { type: ['integer', 'null'], minimum: 1 } }, ['startsAt', 'endsAt']) } },
+    {
+      schema: {
+        body: obj(
+          { startsAt: dt, endsAt: dt, capacity: { type: ['integer', 'null'], minimum: 1 }, linkIds: { type: 'array', maxItems: 100, items: str(32) } },
+          ['startsAt', 'endsAt'],
+        ),
+      },
+    },
     async (req, reply) => {
       const b = body(req);
       return reply.code(201).send({ id: svc.addSession(seriesOf(req), b as any) });
@@ -482,9 +525,41 @@ function manageRoutes(
   });
 }
 
+type View = ReturnType<SeriesService['view']>;
+const seatedIn = (x: View['sessions'][number], gid: string) =>
+  x.confirmed.includes(gid) || x.waitlist.includes(gid) || x.offered.some((o) => o.guestId === gid);
+
+/**
+ * The view for a guest whose invitation link shows only some dates: other dates don't exist
+ * for them, and of the other guests they see only those interested in or seated on their dates
+ * (plus their own +1 or host), with rankings and wishes reduced to what they may see.
+ */
+function limitView(v: View, guestId: string, visible: Set<string>): View {
+  const sessions = v.sessions.filter((x) => visible.has(x.id));
+  const seen = new Set(
+    v.guests
+      .filter((g) => g.id === guestId || g.ranking.some((r) => visible.has(r.sessionId)) || g.reserved.some((r) => visible.has(r)) || sessions.some((x) => seatedIn(x, g.id)))
+      .map((g) => g.id),
+  );
+  for (const g of v.guests) if (seen.has(g.id) && g.companionOf) seen.add(g.companionOf);
+  for (const g of v.guests) if (g.companionOf && seen.has(g.companionOf)) seen.add(g.id);
+  const guests = v.guests
+    .filter((g) => seen.has(g.id))
+    .map((g) => ({
+      ...g,
+      ranking: g.ranking.filter((r) => visible.has(r.sessionId)),
+      wishes: g.wishes.filter((w) => seen.has(w)),
+      reserved: g.reserved.filter((r) => visible.has(r)),
+    }));
+  return { ...v, sessions, guests };
+}
+
 function guestView(svc: SeriesService, guestId: string, seriesId: string) {
-  const v = svc.view(seriesId);
+  const visible = svc.visibleSessions(guestId);
+  const v = visible ? limitView(svc.view(seriesId), guestId, visible) : svc.view(seriesId);
   const me = v.guests.find((g) => g.id === guestId)!;
+  const bring = svc.bring.view(seriesId);
+  if (visible) for (const sid of Object.keys(bring.sessions)) if (!visible.has(sid)) delete bring.sessions[sid];
   type Seat = { sessionId: string; state: 'confirmed' | 'offered' | 'waitlist'; expires?: string; position?: number };
   const seats = v.sessions.flatMap((s): Seat[] => {
     if (s.confirmed.includes(guestId)) return [{ sessionId: s.id, state: 'confirmed' }];
@@ -496,7 +571,9 @@ function guestView(svc: SeriesService, guestId: string, seriesId: string) {
   });
   return {
     ...v,
-    bring: svc.bring.view(seriesId),
+    // Which invitation link someone used is for organizers only.
+    guests: v.guests.map(({ linkId: _, ...g }) => g),
+    bring,
     me: { ...me, lang: svc.guestLang(guestId), seats },
     messages: svc.guestMessages(guestId),
     // Only for guests with a confirmed seat; never part of the shared view or the join page.

@@ -68,6 +68,7 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
         <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', '/join-link', { plusOne: true }))}>
           ${t('manage.regenerate')}
         </button>
+        <${MoreLinks} ...${ctx} />
       <//>
 
       ${series.status === 'review' && html`<${Review} ...${ctx} />`}
@@ -83,6 +84,82 @@ export function Manage({ role, seriesId, token, lang, onLang }) {
       ${role === 'owner' && html`<${Cohosts} ...${ctx} seriesId=${seriesId} />`}
     <//>
   `;
+}
+
+// ───────────────────────── further invitation links ─────────────────────────
+
+/** Extra invitation links, e.g. one that shows only some dates to a group. */
+function MoreLinks({ view, call, d }) {
+  const [editing, setEditing] = useState(null); // link id, 'new' or null
+  const links = view.links ?? [];
+  const save = async (link, value) => {
+    if (link) await d.run(() => call('PATCH', `/links/${link.id}`, value));
+    else await d.run(() => call('POST', '/links', value));
+    setEditing(null);
+  };
+  return html`
+    <h3>${t('links.title')}</h3>
+    <p class="muted small">${t('links.hint')}</p>
+    <ul class="cards">
+      ${links.map((l) => html`<li class=${'card' + (l.revoked ? ' dim' : '')} key=${l.id}>
+        <div class="card-head">
+          <strong>${l.label || t('links.unnamed')}</strong>
+          <span class="small">
+            ${l.plusOne && html`<${Chip}>+1<//> `}
+            ${l.revoked && html`<${Chip} kind="soft">${t('links.revoked')}<//> `}
+            <span class="muted">${t('links.guests', { n: l.guestCount })}</span>
+          </span>
+        </div>
+        <p class="small">${l.sessionIds === null ? t('links.all') : l.sessionIds.length === 0 ? t('links.noDates') : t('links.only', { dates: linkDates(view, l.sessionIds) })}</p>
+        ${editing === l.id
+          ? html`<${LinkForm} view=${view} link=${l} busy=${d.busy} onSave=${(v) => save(l, v)} onCancel=${() => setEditing(null)} />`
+          : html`
+            ${!l.revoked && html`<${CopyLink} url=${linkFor.join(view.series.id, l.secret)} qr=${true} printUrl=${linkFor.print(view.series.id, l.secret)} />`}
+            <div class="row small">
+              <button class="link small" onClick=${() => setEditing(l.id)}>${t('common.edit')}</button>
+              ${!l.revoked && html`
+                <button class="link small" onClick=${() => confirm(t('manage.regenerateConfirm')) && d.run(() => call('POST', `/links/${l.id}/regenerate`))}>${t('links.regenerate')}</button>
+                <button class="link danger small" onClick=${() => confirm(t('links.revokeConfirm')) && d.run(() => call('POST', `/links/${l.id}/revoke`))}>${t('links.revoke')}</button>`}
+            </div>`}
+      </li>`)}
+    </ul>
+    ${editing === 'new'
+      ? html`<div class="card"><${LinkForm} view=${view} busy=${d.busy} onSave=${(v) => save(null, v)} onCancel=${() => setEditing(null)} /></div>`
+      : html`<button class="secondary" onClick=${() => setEditing('new')}>+ ${t('links.new')}</button>`}
+  `;
+}
+
+const linkDates = (view, ids) =>
+  view.sessions.filter((s) => ids.includes(s.id)).map(sessionLabel).join(', ');
+
+function LinkForm({ view, link, busy, onSave, onCancel }) {
+  const [label, setLabel] = useState(link?.label ?? '');
+  const [plusOne, setPlusOne] = useState(link?.plusOne ?? false);
+  const [limited, setLimited] = useState(link ? link.sessionIds !== null : true);
+  const [ids, setIds] = useState(link?.sessionIds ?? []);
+  const dates = view.sessions.filter((s) => s.status !== 'cancelled');
+  const toggle = (id, on) => setIds(on ? [...ids, id] : ids.filter((x) => x !== id));
+  const removed = link?.sessionIds && limited ? link.sessionIds.filter((x) => !ids.includes(x)) : link && !link.sessionIds && limited ? dates.map((s) => s.id).filter((x) => !ids.includes(x)) : [];
+  const submit = (e) => {
+    e.preventDefault();
+    onSave({ label: label.trim(), plusOne, sessionIds: limited ? ids : null });
+  };
+  return html`<form onSubmit=${submit}>
+    <label>${t('links.label')}<input maxlength="60" value=${label} placeholder=${t('links.labelPlaceholder')} onInput=${(e) => setLabel(e.target.value)} /></label>
+    <label class="inline"><input type="checkbox" checked=${plusOne} onChange=${(e) => setPlusOne(e.target.checked)} /> ${t('links.plusOne')}</label>
+    <fieldset>
+      <label class="inline"><input type="radio" name="scope" checked=${!limited} onChange=${() => setLimited(false)} /> ${t('links.allDates')}</label>
+      <label class="inline"><input type="radio" name="scope" checked=${limited} onChange=${() => setLimited(true)} /> ${t('links.someDates')}</label>
+      ${limited && html`<div class="link-dates">
+        ${dates.map((s) => html`<label class="inline" key=${s.id}><input type="checkbox" checked=${ids.includes(s.id)} onChange=${(e) => toggle(s.id, e.target.checked)} /> ${sessionLabel(s)}</label>`)}
+      </div>`}
+    </fieldset>
+    ${link && link.guestCount > 0 && removed.length > 0 && html`<p class="notice small">${t('links.removeWarn')}</p>`}
+    <div class="row">
+      <button type="submit" disabled=${busy || (limited && ids.length === 0 && !link)}>${link ? t('common.save') : t('links.create')}</button>
+      <button type="button" class="link" onClick=${onCancel}>${t('links.cancel')}</button>
+    </div>
+  </form>`;
 }
 
 // ───────────────────────── next step banner ─────────────────────────
@@ -212,16 +289,20 @@ function Sessions({ view, call, d }) {
   const [start, setStart] = useState('19:00');
   const [end, setEnd] = useState('23:00');
   const [cap, setCap] = useState('');
+  const [linkIds, setLinkIds] = useState([]);
   const editable = view.series.status !== 'finished';
+  // New dates are not added to date-limited links automatically: tick them here.
+  const limitedLinks = (view.links ?? []).filter((l) => l.sessionIds !== null && !l.revoked);
 
   const add = async (e) => {
     e.preventDefault();
     const startsAt = zurichToIso(date, start);
     let endsAt = zurichToIso(date, end);
     if (endsAt <= startsAt) endsAt = new Date(new Date(endsAt).getTime() + 86_400_000).toISOString(); // past midnight
-    await d.run(() => call('POST', '/sessions', { startsAt, endsAt, capacity: cap ? Number(cap) : null }));
+    await d.run(() => call('POST', '/sessions', { startsAt, endsAt, capacity: cap ? Number(cap) : null, linkIds }));
     setDate('');
     setCap('');
+    setLinkIds([]);
   };
 
   return html`
@@ -257,6 +338,12 @@ function Sessions({ view, call, d }) {
         <label>${t('sessions.capacityOverride', { capacity: view.series.capacity })}
           <input type="number" min="1" max="500" value=${cap} placeholder=${view.series.capacity} onInput=${(e) => setCap(e.target.value)} />
         </label>
+        ${limitedLinks.length > 0 &&
+        html`<fieldset>
+          <legend class="small">${t('links.addDateTo')}</legend>
+          ${limitedLinks.map((l) => html`<label class="inline" key=${l.id}><input type="checkbox" checked=${linkIds.includes(l.id)}
+            onChange=${(e) => setLinkIds(e.target.checked ? [...linkIds, l.id] : linkIds.filter((x) => x !== l.id))} /> ${l.label || t('links.unnamed')}</label>`)}
+        </fieldset>`}
         <p class="muted small">${t('sessions.tzHint')}</p>
         <button type="submit" disabled=${d.busy || !date}>${t('sessions.addButton')}</button>
       </form>`}
@@ -315,6 +402,7 @@ function GuestRow({ g, view, call, d, editing, onEdit, onMessage }) {
           <strong>${g.name}</strong>
           ${view.pushDevices?.[g.id] > 0 && html` <span title=${t('guests.pushOn')} aria-label=${t('guests.pushOn')}>🔔</span>`}
           ${g.manual && html` <${Chip} kind="soft">${t('guests.manual')}<//>`}
+          ${g.linkId && html` <${Chip} kind="soft">${t('links.via', { label: view.links?.find((l) => l.id === g.linkId)?.label || t('links.unnamed') })}<//>`}
           ${g.companionOf
             ? html` <${Chip} kind="soft">${t('guests.plusOf', { name: nameOf(view, g.companionOf) })}<//>`
             : html`${g.companionId && html` <${Chip}>+1 ${nameOf(view, g.companionId)}<//>`}

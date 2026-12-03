@@ -28,6 +28,7 @@ function migrate(db: DB): void {
   addColumn('guest', 'alone_ok', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('series', 'location_address', "TEXT NOT NULL DEFAULT ''");
   addColumn('series', 'location_notes', "TEXT NOT NULL DEFAULT ''");
+  addColumn('guest', 'link_id', 'TEXT REFERENCES join_link(id)');
 }
 
 /** Run fn inside a transaction (re-entrant: nested calls join the outer one). */

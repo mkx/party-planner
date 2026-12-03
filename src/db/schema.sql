@@ -185,3 +185,22 @@ CREATE TABLE IF NOT EXISTS app_setting (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Further invitation links of a series (besides the two standard ones), optionally limited
+-- to chosen dates. Guests who joined through one remember it (guest.link_id).
+CREATE TABLE IF NOT EXISTS join_link (
+  id          TEXT PRIMARY KEY,
+  series_id   TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+  label       TEXT NOT NULL DEFAULT '',
+  secret      TEXT NOT NULL UNIQUE, -- readable, like series.join_secret
+  plus_one    INTEGER NOT NULL DEFAULT 0,
+  limited     INTEGER NOT NULL DEFAULT 0, -- 1 = only the dates in join_link_session
+  revoked_at  TEXT,                       -- no new sign-ups; joined guests keep their limit
+  created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS join_link_session (
+  link_id     TEXT NOT NULL REFERENCES join_link(id) ON DELETE CASCADE,
+  session_id  TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+  PRIMARY KEY (link_id, session_id)
+);

@@ -54,12 +54,136 @@ export class SeriesService {
     return s;
   }
 
-  /** Either invitation link works; `plusOne` says whether it was the one that allows a +1. */
-  checkJoin(seriesId: string, secret: string): Row & { plusOne: boolean } {
+  /**
+   * Any invitation link works: the two standard ones or a further (possibly date-limited) one.
+   * `plusOne` says whether it allows a +1, `linkId` which further link it was (null = standard).
+   */
+  checkJoin(seriesId: string, secret: string): Row & { plusOne: boolean; linkId: string | null } {
     const s = this.series(seriesId);
-    if (safeEqual(s.join_secret, secret)) return { ...s, plusOne: false };
-    if (s.join_plus_secret && safeEqual(s.join_plus_secret, secret)) return { ...s, plusOne: true };
+    if (safeEqual(s.join_secret, secret)) return { ...s, plusOne: false, linkId: null };
+    if (s.join_plus_secret && safeEqual(s.join_plus_secret, secret)) return { ...s, plusOne: true, linkId: null };
+    for (const l of this.all('SELECT id, secret, plus_one FROM join_link WHERE series_id = ? AND revoked_at IS NULL', seriesId))
+      if (safeEqual(l.secret, secret)) return { ...s, plusOne: !!l.plus_one, linkId: l.id };
     throw new DomainError('forbidden');
+  }
+
+  /** Dates an invitation link shows (null = all dates). */
+  linkSessions(linkId: string | null): Set<string> | null {
+    if (!linkId) return null;
+    const l = this.one('SELECT limited FROM join_link WHERE id = ?', linkId);
+    if (!l?.limited) return null;
+    return new Set(this.all('SELECT session_id FROM join_link_session WHERE link_id = ?', linkId).map((r) => r.session_id));
+  }
+
+  /**
+   * Dates a guest may see (null = all): the dates of their invitation link, plus any date
+   * where they hold a seat, a waitlist place or a reservation (e.g. placed there by an organizer).
+   */
+  visibleSessions(guestId: string): Set<string> | null {
+    const g = this.guest(guestId);
+    const own = this.linkSessions(g.link_id ?? null);
+    if (!own) return null;
+    for (const r of this.all(
+      'SELECT session_id FROM seat WHERE guest_id = ? UNION SELECT session_id FROM reservation WHERE guest_id = ?',
+      guestId,
+      guestId,
+    ))
+      own.add(r.session_id);
+    return own;
+  }
+
+  // ───────────────────────── further invitation links ─────────────────────────
+
+  listLinks(seriesId: string) {
+    const links = this.all('SELECT * FROM join_link WHERE series_id = ? ORDER BY created_at', seriesId);
+    return links.map((l) => ({
+      id: l.id,
+      label: l.label,
+      secret: l.secret,
+      plusOne: !!l.plus_one,
+      sessionIds: l.limited ? [...this.linkSessions(l.id)!] : null,
+      revoked: !!l.revoked_at,
+      guestCount: (this.one('SELECT COUNT(*) AS n FROM guest WHERE link_id = ?', l.id)!.n as number),
+    }));
+  }
+
+  private link(seriesId: string, linkId: string): Row {
+    const l = this.one('SELECT * FROM join_link WHERE id = ? AND series_id = ?', linkId, seriesId);
+    if (!l) throw new DomainError('not_found', 'link not found');
+    return l;
+  }
+
+  private setLinkSessions(seriesId: string, linkId: string, sessionIds: string[] | null): void {
+    this.run('DELETE FROM join_link_session WHERE link_id = ?', linkId);
+    this.run('UPDATE join_link SET limited = ? WHERE id = ?', sessionIds ? 1 : 0, linkId);
+    for (const id of new Set(sessionIds ?? [])) {
+      if (!this.sessionBelongs(id, seriesId)) throw new DomainError('invalid', 'unknown session');
+      this.run('INSERT INTO join_link_session (link_id, session_id) VALUES (?, ?)', linkId, id);
+    }
+  }
+
+  /** `sessionIds` null = all dates (also later ones); a list = only these dates. */
+  createLink(seriesId: string, opts: { label: string; plusOne: boolean; sessionIds: string[] | null }): { id: string; secret: string } {
+    return tx(this.db, () => {
+      this.series(seriesId);
+      const id = newId();
+      const secret = newSecret();
+      this.run(
+        'INSERT INTO join_link (id, series_id, label, secret, plus_one, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        id,
+        seriesId,
+        opts.label.trim().slice(0, 60),
+        secret,
+        opts.plusOne ? 1 : 0,
+        this.now(),
+      );
+      this.setLinkSessions(seriesId, id, opts.sessionIds);
+      return { id, secret };
+    });
+  }
+
+  /**
+   * Change a link. Dates taken away disappear for its guests: their preferences for those dates
+   * are removed, while seats, waitlist places and reservations they already have stay.
+   */
+  updateLink(seriesId: string, linkId: string, opts: { label?: string; plusOne?: boolean; sessionIds?: string[] | null }): void {
+    tx(this.db, () => {
+      const l = this.link(seriesId, linkId);
+      if (opts.label !== undefined) this.run('UPDATE join_link SET label = ? WHERE id = ?', opts.label.trim().slice(0, 60), linkId);
+      if (opts.plusOne !== undefined) this.run('UPDATE join_link SET plus_one = ? WHERE id = ?', opts.plusOne ? 1 : 0, l.id);
+      if (opts.sessionIds === undefined) return;
+      this.setLinkSessions(seriesId, linkId, opts.sessionIds);
+      for (const g of this.all('SELECT id FROM guest WHERE link_id = ?', linkId)) this.pruneRanking(g.id);
+    });
+  }
+
+  /** Remove preferences for dates the guest can no longer see; keeps order and the divider. */
+  private pruneRanking(guestId: string): void {
+    const visible = this.visibleSessions(guestId);
+    if (!visible) return;
+    const g = this.guest(guestId);
+    const rows = this.all('SELECT * FROM ranking WHERE guest_id = ? ORDER BY pos', guestId);
+    const kept = rows.filter((r) => visible.has(r.session_id));
+    if (kept.length === rows.length) return;
+    const above = kept.filter((r) => r.pos < g.above_divider).length;
+    this.run('DELETE FROM ranking WHERE guest_id = ?', guestId);
+    kept.forEach((r, pos) =>
+      this.run('INSERT INTO ranking (guest_id, session_id, pos, comment) VALUES (?, ?, ?, ?)', guestId, r.session_id, pos, r.comment),
+    );
+    this.run('UPDATE guest SET above_divider = ? WHERE id = ?', above, guestId);
+  }
+
+  regenerateLink(seriesId: string, linkId: string): string {
+    this.link(seriesId, linkId);
+    const secret = newSecret();
+    this.run('UPDATE join_link SET secret = ? WHERE id = ?', secret, linkId);
+    return secret;
+  }
+
+  /** No new sign-ups through this link; guests who joined keep their dates. */
+  revokeLink(seriesId: string, linkId: string): void {
+    this.link(seriesId, linkId);
+    this.run('UPDATE join_link SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', this.now(), linkId);
   }
 
   guestByToken(secret: string): Row {
@@ -250,8 +374,10 @@ export class SeriesService {
     this.run('UPDATE cohost SET revoked_at = ? WHERE id = ?', this.now(), cohostId);
   }
 
-  addSession(seriesId: string, s: { startsAt: string; endsAt: string; capacity?: number | null }): string {
+  /** `linkIds`: date-limited invitation links that should also show the new date. */
+  addSession(seriesId: string, s: { startsAt: string; endsAt: string; capacity?: number | null; linkIds?: string[] }): string {
     this.series(seriesId);
+    for (const l of s.linkIds ?? []) this.link(seriesId, l);
     if (!(new Date(s.endsAt) > new Date(s.startsAt))) throw new DomainError('invalid', 'end must be after start');
     const id = newId();
     this.run(
@@ -264,6 +390,7 @@ export class SeriesService {
       this.now(),
     );
     copyTemplateInto(this.db, seriesId, id, this.now());
+    for (const l of s.linkIds ?? []) this.run('INSERT OR IGNORE INTO join_link_session (link_id, session_id) VALUES (?, ?)', l, id);
     return id;
   }
 
@@ -293,6 +420,7 @@ export class SeriesService {
       if (companionName && !s.plusOne) throw new DomainError('forbidden', 'this link does not allow a +1');
       const r = this.insertGuest(seriesId, name, lang, false);
       if (s.plusOne) this.run('UPDATE guest SET plus_one = 1 WHERE id = ?', r.guestId);
+      if (s.linkId) this.run('UPDATE guest SET link_id = ? WHERE id = ?', s.linkId, r.guestId);
       this.notifyOrganizers(seriesId, 'guest_joined', { guestId: r.guestId, name: r.name });
       if (companionName?.trim()) this.addCompanion(r.guestId, companionName);
       return { guestId: r.guestId, secret: r.secret };
@@ -313,7 +441,8 @@ export class SeriesService {
       if (!host.plus_one && !opts.byOrganizer) throw new DomainError('forbidden', 'no +1 allowed');
       if (this.companionOf(hostId)) throw new DomainError('invalid', 'already has a +1');
       const r = this.insertGuest(host.series_id, name, host.lang, false);
-      this.run('UPDATE guest SET companion_of = ?, desired = ? WHERE id = ?', hostId, host.desired, r.guestId);
+      // The +1 sees the same dates as the guest who brings them.
+      this.run('UPDATE guest SET companion_of = ?, desired = ?, link_id = ? WHERE id = ?', hostId, host.desired, host.link_id ?? null, r.guestId);
       if (opts.byOrganizer) this.run('UPDATE guest SET plus_one = 1 WHERE id = ?', hostId);
       this.notifyOrganizers(host.series_id, 'companion_added', { guestId: r.guestId, name: r.name, hostName: host.name });
       return { guestId: r.guestId, secret: r.secret };
@@ -404,6 +533,8 @@ export class SeriesService {
       const ids = p.ranking.map((r) => r.sessionId);
       if (new Set(ids).size !== ids.length) throw new DomainError('invalid', 'duplicate session in ranking');
       if (ids.some((id) => !valid.has(id))) throw new DomainError('invalid', 'unknown session');
+      const visible = opts.byOrganizer ? null : this.visibleSessions(guestId);
+      if (visible && ids.some((id) => !visible.has(id))) throw new DomainError('invalid', 'unknown session');
       if (p.aboveDivider < 0 || p.aboveDivider > ids.length) throw new DomainError('invalid', 'bad divider');
       if (p.desired < 0 || p.desired > s.max_per_guest) throw new DomainError('invalid', 'desired exceeds maximum');
 
@@ -736,6 +867,8 @@ export class SeriesService {
       const g = this.guest(guestId);
       const s = this.series(g.series_id);
       const x = this.openSession(sessionId, s.id);
+      const visible = this.visibleSessions(guestId);
+      if (visible && !visible.has(sessionId)) throw new DomainError('not_found', 'session not found');
       if (s.status !== 'open' && !x.final_at) throw new DomainError('closed', 'booking not open');
       if (this.one('SELECT 1 FROM seat WHERE guest_id = ? AND session_id = ?', guestId, sessionId))
         throw new DomainError('invalid', 'already booked or waitlisted');
@@ -1030,7 +1163,7 @@ export class SeriesService {
     const s = this.series(seriesId);
     const sessions = this.all("SELECT * FROM session WHERE series_id = ? AND status != 'cancelled' ORDER BY starts_at", seriesId);
     const guests = this.all(
-      'SELECT id, name, manual, claimed_at, desired, above_divider, plus_one, companion_of, alone_ok FROM guest WHERE series_id = ? ORDER BY created_at',
+      'SELECT id, name, manual, claimed_at, desired, above_divider, plus_one, companion_of, alone_ok, link_id FROM guest WHERE series_id = ? ORDER BY created_at',
       seriesId,
     );
     const rankings = this.all(
@@ -1087,6 +1220,7 @@ export class SeriesService {
         companionOf: g.companion_of ?? null,
         companionId: guests.find((c) => c.companion_of === g.id)?.id ?? null,
         aloneOk: !!g.alone_ok,
+        linkId: g.link_id ?? null,
         desired: g.desired,
         ranking: rankings
           .filter((k) => k.guest_id === g.id)
