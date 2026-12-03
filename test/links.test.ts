@@ -113,3 +113,39 @@ test('revoking a link stops new sign-ups; joined guests keep their dates', async
   const fresh = (await owner('POST', `/links/${link.id}/regenerate`)).json.secret;
   assert.notEqual(fresh, link.secret);
 });
+
+test('guests cannot tell limited and unlimited guests apart', async () => {
+  const { svc, id, joinSecret, a, b, c, rank, req, asGuest } = setup();
+  svc.updateSeries(id, { maxPerGuest: 3 });
+  const link = svc.createLink(id, { label: 'Secret group', plusOne: true, sessionIds: [b] });
+  const open = svc.join(id, joinSecret, 'Anna');
+  rank(open.guestId, [a, b, c]);
+  const limited = svc.join(id, link.secret, 'Cleo', 'en', 'Dan');
+  rank(limited.guestId, [b]);
+
+  const keys = (o: any): string => JSON.stringify(Object.keys(o).sort());
+  const views = [(await asGuest(open.secret)).json, (await asGuest(limited.secret)).json];
+  const infos = [
+    (await req('POST', `/api/join/${id}/info`, {}, { secret: joinSecret })).json,
+    (await req('POST', `/api/join/${id}/info`, {}, { secret: link.secret })).json,
+  ];
+  for (const v of [...views, ...infos]) {
+    const text = JSON.stringify(v);
+    assert.ok(!/link|limited|Secret group/i.test(text), text.match(/.{40}(link|limited|Secret group).{40}/i)?.[0]);
+  }
+  // Same shape for both: top level, series, me and every guest.
+  assert.equal(keys(views[0]), keys(views[1]));
+  assert.equal(keys(views[0].series), keys(views[1].series));
+  assert.equal(keys(views[0].me), keys(views[1].me));
+  const guestKeys = new Set([...views[0].guests, ...views[1].guests].map(keys));
+  assert.equal(guestKeys.size, 1);
+  assert.equal(keys(infos[0]), keys(infos[1]));
+  // "Up to n dates" never exceeds the dates someone sees.
+  assert.equal(views[0].series.maxPerGuest, 3);
+  assert.equal(views[1].series.maxPerGuest, 1);
+  assert.equal(infos[1].series.maxPerGuest, 1);
+  // Anna sees Cleo like any other guest.
+  const cleo = views[0].guests.find((g: any) => g.name === 'Cleo');
+  const anna = views[0].guests.find((g: any) => g.name === 'Anna');
+  assert.equal(keys(cleo), keys(anna));
+});

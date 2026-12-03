@@ -136,6 +136,10 @@ with one session and no cap.
   dates (plus their own +1/host); rankings and wishes of others are cut to
   that. Join page, guest page, preferences, booking and bring list are all
   filtered on the server; other guests still see everyone.
+- Nobody can tell: guests never see link names, which link anyone used, or
+  that dates are limited – same data shape for everyone, hidden dates
+  answer like unknown ones, and "up to n dates" is capped at the dates a
+  guest sees (for all guests alike). Only organizers see "via <link>".
 - New dates are not added automatically: tick the links when adding a date.
 - Unticking a date removes the link's guests' preferences for it (order and
   "only if needed" kept); seats and waitlist places stay.

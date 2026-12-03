@@ -186,7 +186,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       : v.guests.length;
     return {
       plusOne: s.plusOne,
-      series: v.series,
+      series: guestSeries(v.series, sessions),
       sessions: sessions.map(({ id, startsAt, endsAt, capacity, status, final }) => ({ id, startsAt, endsAt, capacity, status, final })),
       guestCount,
     };
@@ -526,6 +526,15 @@ function manageRoutes(
 }
 
 type View = ReturnType<SeriesService['view']>;
+
+/**
+ * Guests never see whether anyone's dates are limited: "up to n dates" is capped at the dates
+ * shown, the same way for everyone, so a guest with fewer dates doesn't read "up to 3" over 2.
+ */
+const guestSeries = (series: View['series'], sessions: View['sessions']) => ({
+  ...series,
+  maxPerGuest: Math.max(1, Math.min(series.maxPerGuest, sessions.filter((x) => x.status !== 'cancelled').length)),
+});
 const seatedIn = (x: View['sessions'][number], gid: string) =>
   x.confirmed.includes(gid) || x.waitlist.includes(gid) || x.offered.some((o) => o.guestId === gid);
 
@@ -554,6 +563,8 @@ function limitView(v: View, guestId: string, visible: Set<string>): View {
   return { ...v, sessions, guests };
 }
 
+const withoutLink = ({ linkId: _, ...g }: View['guests'][number]) => g;
+
 function guestView(svc: SeriesService, guestId: string, seriesId: string) {
   const visible = svc.visibleSessions(guestId);
   const v = visible ? limitView(svc.view(seriesId), guestId, visible) : svc.view(seriesId);
@@ -571,10 +582,11 @@ function guestView(svc: SeriesService, guestId: string, seriesId: string) {
   });
   return {
     ...v,
+    series: guestSeries(v.series, v.sessions),
     // Which invitation link someone used is for organizers only.
-    guests: v.guests.map(({ linkId: _, ...g }) => g),
+    guests: v.guests.map(withoutLink),
     bring,
-    me: { ...me, lang: svc.guestLang(guestId), seats },
+    me: { ...withoutLink(me), lang: svc.guestLang(guestId), seats },
     messages: svc.guestMessages(guestId),
     // Only for guests with a confirmed seat; never part of the shared view or the join page.
     location: svc.locationFor(guestId),
