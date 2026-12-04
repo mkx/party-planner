@@ -13,7 +13,7 @@
     "vapid": "web-push generate-vapid-keys"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.11",
     "@types/web-push": "^3.6.4",
     "typescript": "^5.9.3"
   },
